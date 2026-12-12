@@ -18,11 +18,14 @@ provedor de teste do E2E de 12/12/2026.
 from __future__ import annotations
 
 import json
+import logging
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 from viralpanel.broll.providers import BrollProvider, Clip
+
+logger = logging.getLogger(__name__)
 
 #: Identificação nas requisições ao Commons (boas práticas da API).
 USER_AGENT = (
@@ -89,7 +92,23 @@ class WikimediaCommonsProvider(BrollProvider):
             return json.loads(resp.read().decode("utf-8"))
 
     def _clips(self, query: str, filetype: str, is_photo: bool, limit: int):
-        data = self._query(query, 6, limit, filetype)
+        # A busca do Commons é AND sobre todas as palavras: uma busca
+        # com 4 palavras específicas ("vintage retro computer 1950s")
+        # devolve zero resultados, e a cena ficava sem clipe. Relaxar
+        # progressivamente (tirar a última palavra) até achar algo.
+        words = query.split()
+        data = None
+        for n in range(len(words), 0, -1):
+            attempt = " ".join(words[:n])
+            data = self._query(attempt, 6, limit, filetype)
+            pages = (data.get("query") or {}).get("pages") or {}
+            if pages:
+                if n < len(words):
+                    logger.info(
+                        "Wikimedia: busca %r sem resultado; relaxada p/ %r.",
+                        query, attempt,
+                    )
+                break
         pages = (data.get("query") or {}).get("pages") or {}
         clips: list[Clip] = []
         for page in pages.values():

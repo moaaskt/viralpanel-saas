@@ -174,3 +174,51 @@ def test_search_photos_prefers_title_match_over_portrait():
     photos = provider.search_photos("cat sweet taste")
     assert photos[0].clip_id == "Cute_cat.jpg"
     assert photos[1].clip_id == "Portrait_painting_of_Maharaja_Ranjit_Singh.jpg"
+
+
+def test_search_photos_relaxes_query_when_no_results():
+    """E2E IA/programação 12/12: a busca do Commons é AND — 'vintage
+    retro computer 1950s' devolve zero páginas e a cena ficava sem
+    clipe (2/9 resolvidas). Relaxar tirando a última palavra até
+    achar algo."""
+    import urllib.parse
+
+    empty = {"query": {"pages": {}}}
+    hit = {
+        "query": {
+            "pages": {
+                "1": {
+                    "title": "File:Retro computer.jpg",
+                    "imageinfo": [{
+                        "url": "https://upload.wikimedia.org/retro.jpg",
+                        "mime": "image/jpeg", "width": 1920, "height": 1080,
+                    }],
+                },
+            }
+        }
+    }
+
+    def opener(req, timeout=None):
+        url = req.full_url if isinstance(req, urllib.request.Request) else req
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        gsr = params.get("gsrsearch", [""])[0]
+        payload = empty if "1950s" in gsr else hit
+
+        class FakeResp:
+            def __init__(self, data):
+                self._data = data
+
+            def read(self):
+                return self._data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        return FakeResp(json.dumps(payload).encode("utf-8"))
+
+    provider = WikimediaCommonsProvider(opener=opener)
+    photos = provider.search_photos("vintage retro computer 1950s")
+    assert [p.clip_id for p in photos] == ["Retro_computer.jpg"]
