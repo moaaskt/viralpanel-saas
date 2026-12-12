@@ -1,7 +1,17 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from viralpanel.database import Base
@@ -76,6 +86,45 @@ class Channel(Base):
     )
 
     tenant: Mapped["Tenant"] = relationship()
+
+
+class Connection(Base):
+    """Conexão de rede de um canal (M2): tokens criptografados em repouso.
+
+    ``access_token``/``refresh_token`` são guardados CIFRADOS (Fernet, chave
+    em TOKEN_ENCRYPTION_KEY) — nunca em texto puro no banco, em log ou na
+    API. ``account_id`` guarda o identificador da conta na rede (ex.:
+    instagram_account_id, facebook page_id). ``status``: active | expired |
+    error. Uma conexão por (canal, plataforma).
+    """
+
+    __tablename__ = "connections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    channel_id: Mapped[str] = mapped_column(
+        ForeignKey("channels.id"), nullable=False, index=True
+    )
+    platform: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    access_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    scope: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="active", nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        UniqueConstraint("channel_id", "platform", name="uq_connections_channel_platform"),
+    )
+
+    channel: Mapped["Channel"] = relationship()
 
 
 class SourceVideo(Base):

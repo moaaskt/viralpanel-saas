@@ -17,6 +17,8 @@ from viralpanel.api.schemas import (
     ChannelCreate,
     ChannelSchema,
     ChannelUpdate,
+    ConnectionSchema,
+    ConnectionUpsert,
     HealthResponse,
     NicheSchema,
     NicheTemaSchema,
@@ -34,6 +36,7 @@ from viralpanel.idempotency import IdempotencyManager
 from viralpanel.models import (
     Asset,
     Channel,
+    Connection,
     PipelineRun,
     Publication,
     Script,
@@ -41,6 +44,13 @@ from viralpanel.models import (
     User,
 )
 from viralpanel.niches import get_niche, load_niches
+from viralpanel.publishing.connections import (
+    connection_tokens,
+    get_connection,
+    list_connections,
+    token_last4,
+    upsert_connection,
+)
 from viralpanel.publishing.service import KNOWN_PLATFORMS
 from viralpanel.observability.pagination import (
     TOTAL_COUNT_HEADER,
@@ -506,9 +516,111 @@ def delete_channel(
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> None:
-    """Remove um canal do tenant (só owner)."""
+    """Remove um canal do tenant (só owner).
+
+    Recusa quando há conexões vinculadas (M2): remova as conexões antes.
+    """
     channel = _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    if list_connections(db, channel_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Canal tem conexões vinculadas; remova-as antes de excluir.",
+        )
     db.delete(channel)
+    db.commit()
+
+
+# ------------------------------------------------------------------ Conexões (M2)
+
+
+def _connection_to_schema(conn: Connection) -> ConnectionSchema:
+    """Resposta da API para uma conexão — sem nenhum token (M2)."""
+    access_token, refresh_token = connection_tokens(conn)
+    return ConnectionSchema(
+        id=conn.id,
+        channel_id=conn.channel_id,
+        platform=conn.platform,
+        expires_at=conn.expires_at,
+        scope=conn.scope,
+        account_id=conn.account_id,
+        status=conn.status,
+        has_access_token=bool(access_token),
+        access_token_last4=token_last4(access_token),
+        has_refresh_token=bool(refresh_token),
+        created_at=conn.created_at,
+        updated_at=conn.updated_at,
+    )
+
+
+@router.get(
+    "/channels/{channel_id}/connections",
+    response_model=List[ConnectionSchema],
+)
+def list_channel_connections(
+    channel_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> List[ConnectionSchema]:
+    """Lista as conexões de um canal do tenant (sem tokens — M2)."""
+    _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    return [_connection_to_schema(c) for c in list_connections(db, channel_id)]
+
+
+@router.post(
+    "/channels/{channel_id}/connections",
+    response_model=ConnectionSchema,
+    dependencies=[Depends(require_owner)],
+)
+def upsert_channel_connection(
+    channel_id: str,
+    body: ConnectionUpsert,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> ConnectionSchema:
+    """Cria ou atualiza a conexão de uma plataforma do canal (só owner).
+
+    Os tokens são cifrados em repouso; a resposta nunca os devolve.
+    """
+    _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    platform = body.platform.strip().lower()
+    if platform not in KNOWN_PLATFORMS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Plataforma desconhecida: {body.platform!r}.",
+        )
+    conn = upsert_connection(
+        db,
+        channel_id=channel_id,
+        platform=platform,
+        access_token=body.access_token,
+        refresh_token=body.refresh_token,
+        expires_at=body.expires_at,
+        scope=body.scope,
+        account_id=body.account_id,
+    )
+    return _connection_to_schema(conn)
+
+
+@router.delete(
+    "/channels/{channel_id}/connections/{platform}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_owner)],
+)
+def delete_channel_connection(
+    channel_id: str,
+    platform: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> None:
+    """Remove a conexão de uma plataforma do canal (só owner)."""
+    _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    conn = get_connection(db, channel_id, platform)
+    if conn is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conexão {platform} não encontrada.",
+        )
+    db.delete(conn)
     db.commit()
 
 

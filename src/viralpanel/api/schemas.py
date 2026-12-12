@@ -161,3 +161,34 @@ class ChannelUpdate(BaseModel):
     timezone: Optional[str] = None
     schedule: Optional[Dict[str, List[str]]] = None
     active: Optional[bool] = None
+
+
+class ConnectionSchema(BaseModel):
+    """Uma conexão de rede do canal (M2): nunca expõe tokens.
+
+    Só indica se há token e os últimos 4 caracteres do token de acesso.
+    """
+
+    id: str
+    channel_id: str
+    platform: str
+    expires_at: Optional[datetime] = None
+    scope: Optional[str] = None
+    account_id: Optional[str] = None
+    status: str
+    has_access_token: bool = False
+    access_token_last4: Optional[str] = None
+    has_refresh_token: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConnectionUpsert(BaseModel):
+    """Criação/atualização de conexão; só os campos enviados mudam."""
+
+    platform: str
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+    scope: Optional[str] = None
+    account_id: Optional[str] = None

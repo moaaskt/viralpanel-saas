@@ -178,9 +178,12 @@ class PublishingService:
 
         return pubs
 
-    def _resolve_target_platforms(self, platforms: list[str] | None) -> list[str]:
+    def _resolve_target_platforms(
+        self, platforms: list[str] | None, publishers: dict | None = None
+    ) -> list[str]:
+        publishers = publishers if publishers is not None else self.publishers
         if platforms is None:
-            return list(self.publishers.keys())
+            return list(publishers.keys())
 
         resolved: list[str] = []
         seen: set[str] = set()
@@ -188,9 +191,9 @@ class PublishingService:
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError(f"Nome de plataforma inválido: {raw!r}")
             plat = _normalize_platform_name(raw)
-            if plat not in self.publishers and plat not in KNOWN_PLATFORMS:
+            if plat not in publishers and plat not in KNOWN_PLATFORMS:
                 raise ValueError(f"Plataforma desconhecida: {plat}")
-            if plat in self.publishers and plat not in seen:
+            if plat in publishers and plat not in seen:
                 seen.add(plat)
                 resolved.append(plat)
         return resolved
@@ -204,6 +207,7 @@ class PublishingService:
         platforms: list[str] | None = None,
         locker: IdempotencyManager | None = None,
         schedule: dict[str, datetime] | None = None,
+        channel_id: str | None = None,
     ) -> list[Publication]:
         """Publica (ou agenda) o asset nas plataformas-alvo.
 
@@ -212,11 +216,27 @@ class PublishingService:
         imediata em massa. Quando ``schedule`` é passado, plataformas sem slot
         são puladas. Sem ``schedule``, ``scheduled_for`` (único) vale para
         todas as plataformas; sem nenhum dos dois, publica imediatamente.
+
+        ``channel_id`` (M2): os publicadores são montados a partir das
+        conexões do canal (tokens cifrados); sem canal, valem os
+        publicadores globais (credenciais do ``.env``).
         """
         if asset is None or script is None:
             raise ValueError("Asset e Script são obrigatórios para publicação.")
 
-        target_platforms = self._resolve_target_platforms(platforms)
+        publishers = self.publishers
+        if channel_id is not None:
+            from viralpanel.publishing.connections import (
+                build_publishers_for_channel,
+            )
+
+            channel_publishers = build_publishers_for_channel(
+                db, channel_id, notifier=self.notifier
+            )
+            if channel_publishers:
+                publishers = channel_publishers
+
+        target_platforms = self._resolve_target_platforms(platforms, publishers)
         if not target_platforms:
             return []
 
@@ -238,7 +258,7 @@ class PublishingService:
             else:
                 platform_scheduled_for = scheduled_for
 
-            publisher = self.publishers[platform]
+            publisher = publishers[platform]
             lock_key = f"pub:{asset.id}:{platform}"
             if not active_locker.acquire_lock(
                 lock_key, ttl_seconds=PUBLICATION_LOCK_TTL_SECONDS

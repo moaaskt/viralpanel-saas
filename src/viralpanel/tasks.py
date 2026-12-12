@@ -446,6 +446,7 @@ def _run_pipeline(
             asset=final_asset,
             script=script,
             schedule=publish_schedule,
+            channel_id=channel.id if channel is not None else None,
         )
         summary["published_count"] = len(publications)
         summary["published_urls"] = [p.url for p in publications if p.url]
