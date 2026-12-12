@@ -137,6 +137,10 @@ class ScriptingService:
                 "closing_thought": generated.closing_thought,
                 "cta": generated.cta,
             }
+            # V2 — rascunho do plano de cenas do roteirista (sem tempos; a
+            # temporização usa a voz real, no Studio, via broll.planner).
+            if getattr(generated, "scenes", None):
+                metadata_json["scene_drafts"] = [s.model_dump() for s in generated.scenes]
             if getattr(generated, "profile_data", None):
                 metadata_json["profile"] = generated.profile_data
             script = Script(

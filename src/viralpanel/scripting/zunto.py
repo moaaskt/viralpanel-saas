@@ -24,6 +24,7 @@ from viralpanel.scripting.gemini import (
     GeneratedScriptSchema,
     GeminiScriptWriter,
     GroqScriptWriter,
+    SceneDraft,
     ScriptWriter,
 )
 
@@ -54,6 +55,23 @@ ZUNTO_RESPONSE_SCHEMA = {
         "loop_line": {"type": "STRING"},
         "audience_question": {"type": "STRING"},
         "full_narration": {"type": "STRING"},
+        # V2 — plano de cenas: um item por trecho da narração (gancho, fato,
+        # fechamento). Os tempos são calculados depois, com a voz real; aqui
+        # o roteirista só descreve o que mostrar em cada cena.
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "narration": {"type": "STRING"},
+                    "visual_query_en": {"type": "STRING"},
+                    "visual_prompt": {"type": "STRING"},
+                    "kind": {"type": "STRING"},
+                    "movement": {"type": "STRING"},
+                },
+                "required": ["narration", "visual_query_en", "visual_prompt", "kind"],
+            },
+        },
         "metadata": {
             "type": "OBJECT",
             "properties": {
@@ -87,7 +105,7 @@ ZUNTO_RESPONSE_SCHEMA = {
             "required": ["tiktok", "youtube", "instagram"],
         },
     },
-    "required": ["topic", "hook", "facts", "loop_line", "audience_question", "full_narration", "metadata"],
+    "required": ["topic", "hook", "facts", "loop_line", "audience_question", "full_narration", "scenes", "metadata"],
 }
 
 
@@ -187,6 +205,15 @@ def _map_to_generated(
         else data
     )
 
+    # V2 — plano de cenas do roteirista (rascunho, sem tempos; a temporização
+    # usa os word timestamps reais da voz, em broll.planner).
+    scene_drafts = []
+    for raw_scene in data.get("scenes") or []:
+        try:
+            scene_drafts.append(SceneDraft.model_validate(raw_scene))
+        except Exception as exc:  # cena malformada não derruba o roteiro
+            logger.warning("Cena descartada do plano (inválida): %s (%s)", raw_scene, exc)
+
     return GeneratedScriptSchema(
         theme=data["topic"],
         hook=hook,
@@ -195,6 +222,7 @@ def _map_to_generated(
         cta=data.get("audience_question"),
         estimated_duration_seconds=estimated,
         factual_claims=claims,
+        scenes=scene_drafts,
         profile_data=profile_data,
     )
 
