@@ -137,7 +137,8 @@ def test_media_expired_and_tampered_signatures_are_403(anon_client):
 
 
 def test_media_traversal_is_403_and_missing_is_404(client, anon_client):
-    assert anon_client.get("/media/../secret.txt").status_code == 403
+    # ".." codificado sobrevive à normalização do cliente e chega à rota.
+    assert anon_client.get("/media/%2e%2e/secret.txt").status_code == 403
     settings = get_settings()
     exp = int(time.time()) + 3600
     sig = sign_media_path("inexistente.mp4", exp, settings.auth_secret_key)
