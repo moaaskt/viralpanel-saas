@@ -36,10 +36,10 @@ class ChannelProfile:
     def from_niche(cls, niche: Niche, repo_root: str | Path | None = None) -> "ChannelProfile":
         """Perfil de canal a partir de um nicho do SaaS.
 
-        Copia o perfil Zunto (a referência que funciona) e altera SÓ o que
-        o nicho manda: tema (garimpagem), tom da voz (roteiro) e cor da
-        legenda. Todo o resto — avatar, layout, fonte, grade, aprovação —
-        continua igual ao Zunto.
+        Copia o perfil Zunto (a referência que funciona) e altera o que
+        o nicho manda: tema (garimpagem), tom da voz (roteiro), cor da
+        legenda, avatar e legenda. Todo o resto — layout, grade, aprovação —
+        continua igual ao Zunto. O que o nicho não define usa o padrão v8.
         """
         import copy
 
@@ -51,6 +51,20 @@ class ChannelProfile:
         cfg = copy.deepcopy(base.cfg)
         cfg["brand"]["tone"] = niche.tom_da_voz or cfg["brand"]["tone"]
         cfg["brand"]["colors"]["primary"] = niche.cor_da_legenda
+        cfg["brand"]["avatar"] = {
+            "imagem": niche.avatar.imagem,
+            "tamanho": niche.avatar.tamanho,
+            "posicao": niche.avatar.posicao,
+            "borda_cor": niche.avatar.borda_cor,
+            "borda_largura": niche.avatar.borda_largura,
+        }
+        cfg["brand"]["legenda"] = {
+            "fonte": niche.legenda.fonte,
+            "tamanho": niche.legenda.tamanho,
+            "cor_texto": niche.legenda.cor_texto,
+            "cor_fundo": niche.legenda.cor_fundo,
+            "posicao": niche.legenda.posicao,
+        }
         if niche.tema.topicos:
             cfg["discovery"]["niches"] = list(niche.tema.topicos)
             cfg["discovery"]["topic_rotation"] = list(niche.tema.topicos)
