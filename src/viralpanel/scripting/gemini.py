@@ -93,6 +93,20 @@ class FactualClaim(BaseModel):
     )
 
 
+class SceneDraft(BaseModel):
+    """Rascunho de cena devolvido pelo roteirista (V2).
+
+    Sem tempos: as durações são calculadas depois, com os word timestamps
+    reais da voz, por ``viralpanel.broll.planner.retime_llm_scenes``.
+    """
+
+    narration: str = Field(description="Trecho da narração falado nesta cena")
+    visual_query_en: str = Field(description="Busca em inglês, 2–4 palavras")
+    visual_prompt: str = Field(description="Descrição para geração por IA")
+    kind: str = Field(default="fato", description="gancho | fato | fechamento")
+    movement: str = Field(default="slow_zoom_in", description="Movimento desejado da cena")
+
+
 class GeneratedScriptSchema(BaseModel):
     theme: str = ""
     hook: str = Field(min_length=3)
@@ -101,6 +115,10 @@ class GeneratedScriptSchema(BaseModel):
     cta: str | None = Field(default=None, description="Chamada para ação opcional")
     estimated_duration_seconds: float = Field(ge=10, le=75)
     factual_claims: list[FactualClaim] = Field(default_factory=list)
+    scenes: list[SceneDraft] = Field(
+        default_factory=list,
+        description="Plano de cenas do roteirista (V2); tempos calculados depois, com a voz real.",
+    )
     profile_data: dict | None = Field(
         default=None,
         description="JSON validado do perfil de canal (ex.: Zunto), quando o roteiro veio de um perfil",

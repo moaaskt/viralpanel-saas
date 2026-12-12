@@ -1,3 +1,33 @@
+"""Orquestra Voz -> Avatar -> Legendas -> Renderização 9:16 e salva os Assets no banco.
+
+V1 — DIAGNÓSTICO: por que o vídeo final saía estático (Fase 1B)
+----------------------------------------------------------------
+O layout ``reaction`` precisa de um vídeo-fonte real em
+``storage/runs/<run>/source/source.mp4``. Quando ele não existe, o estúdio
+caía no ``full_avatar`` — e o próprio renderer documenta esse layout como
+"nenhum frame do vídeo-fonte entra": fundo preto da marca, mascote no centro
+e legenda por cima. Resultado: mascote parado, zero cenas.
+
+Por que o vídeo-fonte não existia:
+
+1. O vídeo garimpado é descartado quando tem marca d'água ou legenda
+   embutida (portão visual em ``scripting/service.py``), e a recriação da
+   cena não tinha provedor — não havia nada que produzisse cenas novas.
+2. Sem fonte e sem fallback, ``_ensure_source_video`` ainda fabricava um
+   quadro cinza de 360x640 como placeholder — um único quadro parado
+   esticado pela duração da narração (ver o aviso no método).
+3. O roteiro já trazia um campo ``scene`` por fato
+   (``facts[].scene``, prompt ``zunto_scriptwriter.md``), mas nada
+   transformava essa descrição em imagem ou vídeo.
+
+A correção é a cascata do pacote ``viralpanel.broll`` (Fase 1B, V2–V7):
+plano de cenas a partir do roteiro + voz -> banco de vídeos gratuito
+(Pexels, Pixabay de reserva) -> geração por IA só com orçamento (padrão
+zero) -> foto com movimento (zoompan, nunca quadro parado) -> montagem
+1080x1920 que vira o ``source.mp4`` real que o ``reaction`` já espera.
+O ``full_avatar`` fica só como emergência e dispara alerta no Telegram
+(``TelegramNotifier.notify_full_avatar_fallback``) — nunca silencioso.
+"""
 import logging
 import shutil
 import subprocess
@@ -19,6 +49,7 @@ from viralpanel.studio.renderer import (
 )
 from viralpanel.studio.subtitles import SubtitleJobConfig, generate_subtitles
 from viralpanel.studio.voice import BaseVoiceSynthesizer, load_and_validate_word_timestamps
+from viralpanel.telegram.notifier import TelegramNotifier
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +69,8 @@ class StudioService:
         layout_fallback: str | None = None,
         highlight_color: str | None = None,
         niche: Niche | None = None,
+        notifier: TelegramNotifier | None = None,
+        broll_service: object | None = None,
     ):
         """``niche`` (B2) liga avatar e legenda do nicho à esteira: o avatar
         (tamanho, posição, borda) e a legenda (fonte, tamanho, cores,
@@ -75,6 +108,15 @@ class StudioService:
         self.highlight_color = highlight_color or (
             niche.cor_da_legenda if niche is not None else "#FFD400"
         )
+        # V1/V6: sem notifier, o fallback full_avatar fica só no log.
+        self.notifier = notifier
+        # V6: serviço de b-roll (viralpanel.broll) que monta o source.mp4 real
+        # a partir do plano de cenas. None = comportamento legado (sem cenas).
+        self.broll_service = broll_service
+        # Último manifesto/plan do b-roll produzido (V7): o pipeline grava
+        # em run_metadata (mesmo padrão de voice.last_word_timestamps).
+        self.last_broll_manifest: dict | None = None
+        self.last_scene_plan: dict | None = None
 
     def _find_source_video(self, run_id: str) -> Path | None:
         """Vídeo-fonte real do run, se existir com stream de vídeo; None caso contrário."""
@@ -85,11 +127,27 @@ class StudioService:
         return None
 
     def _ensure_source_video(self, run_id: str, duration: float = 2.0) -> Path:
+        """Garante um source.mp4 (legado, V1).
+
+        AVISO (V1): quando não há vídeo-fonte real, este método fabrica um
+        quadro cinza estático de 360x640 — UM único quadro parado esticado
+        pela duração da narração. É exatamente o defeito que a Fase 1B
+        corrige: o caminho de produção deve montar o source.mp4 real com o
+        pacote ``viralpanel.broll`` (V6) antes de chegar aqui. Este método
+        só existe para não quebrar chamadores legados/testes sem b-roll.
+        """
         source_dir = self.storage._safe(self.storage.get_run_dir(run_id).parent / "source")
         source_dir.mkdir(parents=True, exist_ok=True)
         video_path = source_dir / "source.mp4"
         if video_path.exists() and has_video_stream(video_path):
             return video_path
+
+        logger.warning(
+            "V1: fabricando placeholder ESTÁTICO de source.mp4 para o run %s "
+            "(quadro cinza 360x640, sem cenas). O vídeo final ficará parado; "
+            "o caminho de produção deve usar viralpanel.broll (V6).",
+            run_id,
+        )
 
         if shutil.which("ffmpeg"):
             subprocess.run(
@@ -183,6 +241,28 @@ class StudioService:
             )
             generate_subtitles(job_config)
 
+            # 3b. B-roll animado (V6): monta o source.mp4 real a partir do
+            # plano de cenas, com os tempos reais da voz. Sem b-roll (ou com
+            # o vídeo reprovado no validador), cai no full_avatar de
+            # emergência com alerta no Telegram (V1).
+            self.last_broll_manifest = None
+            self.last_scene_plan = None
+            if self.broll_service is not None:
+                try:
+                    broll_result = self.broll_service.build_source_video(
+                        run_id,
+                        script,
+                        voice_duration,
+                        word_timestamps,
+                        ass_path=subtitles_path,
+                    )
+                except Exception as exc:
+                    logger.warning("B-roll falhou no run %s: %s", run_id, exc)
+                    broll_result = None
+                if broll_result is not None:
+                    self.last_broll_manifest = broll_result["manifest"]
+                    self.last_scene_plan = broll_result["plan"].to_dict()
+
             # 4. Composição 9:16 via FFmpeg (layout do perfil: reaction; full_avatar só sem cenas)
             source_video_path = self._find_source_video(run_id)
             effective_layout = self.layout
@@ -191,10 +271,17 @@ class StudioService:
                 and source_video_path is None
                 and self.layout_fallback
             ):
+                # V1/V6: full_avatar é EMERGÊNCIA — nunca silencioso.
+                reason = (
+                    "sem vídeo-fonte real (source.mp4 ausente) e sem b-roll; "
+                    "o layout reaction precisa de cenas"
+                )
                 logger.warning(
                     "Sem vídeo-fonte real para o layout reaction; usando fallback %s",
                     self.layout_fallback,
                 )
+                if self.notifier is not None:
+                    self.notifier.notify_full_avatar_fallback(run_id, reason)
                 effective_layout = self.layout_fallback
             if source_video_path is None and effective_layout == "reaction":
                 source_video_path = self._ensure_source_video(run_id, duration=max(voice_duration, 2.0))

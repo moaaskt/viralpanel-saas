@@ -36,6 +36,7 @@ from viralpanel.studio.avatar import AudioReactiveAvatarAnimator, MockAvatarAnim
 from viralpanel.studio.service import StudioService
 from viralpanel.studio.voice import FallbackVoiceSynthesizer, MockVoiceSynthesizer
 from viralpanel.telegram.client import MockTelegramClient, TelegramClient
+from viralpanel.telegram.notifier import TelegramNotifier
 from viralpanel.telegram.service import SupervisionService
 
 
@@ -59,6 +60,40 @@ def _resolve_studio_layout_fallback() -> str | None:
         return fallback if fallback in ("reaction", "full_avatar") else None
     except Exception:
         return None
+
+
+def build_broll_service(storage=None):
+    """B-roll da Fase 1B (V3–V6): Pexels/Pixabay + Omni com teto zero por padrão.
+
+    Sem nenhuma chave de banco configurada e sem modelo Omni, devolve None —
+    o Studio mantém o comportamento legado e o full_avatar continua como
+    emergência (com alerta no Telegram, V1).
+    """
+    from viralpanel.broll.providers.omni import BudgetTracker, OmniProvider
+    from viralpanel.broll.providers.stock import ResponseCache, default_stock_providers
+    from viralpanel.broll.service import BrollService
+    from viralpanel.storage import StorageManager
+
+    settings = get_settings()
+    storage = storage or StorageManager()
+    cache = ResponseCache(storage.base_dir / "broll-cache")
+    providers = default_stock_providers(cache=cache)
+    omni = OmniProvider(
+        budget=BudgetTracker(
+            per_video_usd=settings.broll_budget_per_video_usd,
+            per_day_usd=settings.broll_budget_per_day_usd,
+            price_per_second_usd=settings.broll_omni_price_per_second_usd,
+            state_path=storage.base_dir / "broll-budget.json",
+        )
+    )
+    if not any(p.available for p in providers) and not omni.available:
+        return None
+    return BrollService(
+        providers=providers,
+        storage=storage,
+        generative_provider=omni,
+        max_generative_scenes_per_video=settings.broll_max_generative_scenes_per_video,
+    )
 
 
 # Status de Publication que ocupam um slot da grade: algo será postado naquele
@@ -215,6 +250,7 @@ def build_default_services(
     if effective_mock:
         discovery = DiscoveryService(scraper=MockDiscoveryScraper(), niche=niche_obj)
         scripting = ScriptingService(MockMediaDownloader(), MockTranscriber(), MockGeminiScriptWriter())
+        mock_notifier = TelegramNotifier(client=MockTelegramClient())
         studio = StudioService(
             voice_synthesizer=MockVoiceSynthesizer(),
             avatar_animator=MockAvatarAnimator(),
@@ -223,6 +259,10 @@ def build_default_services(
             highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
             # B2: avatar e legenda do nicho ligados à esteira.
             niche=niche_obj,
+            notifier=mock_notifier,
+            # Mock fica hermético: sem b-roll real (sem rede). O b-roll é
+            # testado direto via BrollService + StudioService com fake (V6).
+            broll_service=None,
         )
         if stop_after == "production":
             return (discovery, scripting, studio, None, None)
@@ -264,6 +304,7 @@ def build_default_services(
         highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
         # B2: avatar e legenda do nicho ligados à esteira.
         niche=niche_obj,
+        broll_service=build_broll_service(),
     )
     if stop_after == "production":
         return (discovery, scripting, studio, None, None)
@@ -279,6 +320,8 @@ def build_default_services(
         client=tg_client,
         supervised_mode=settings.telegram_supervised_mode,
     )
+    # V1/V6: o alerta de fallback full_avatar usa o mesmo notifier da supervisão.
+    studio.notifier = supervision.notifier
     publishing = PublishingService(notifier=supervision.notifier)
     return (
         discovery,
@@ -427,6 +470,10 @@ def _run_pipeline(
         final_video_path=final_asset.file_path,
         final_video_duration=final_asset.duration_seconds,
     )
+    # V7: origem de cada clipe + custo estimado vão para run_metadata.
+    broll_manifest = getattr(studio_service, "last_broll_manifest", None)
+    if broll_manifest:
+        summary["broll"] = broll_manifest
     if supervision_service:
         supervision_service.notifier.notify_stage_completed(
             run.id,

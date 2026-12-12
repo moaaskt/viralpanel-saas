@@ -36,6 +36,22 @@ class TelegramNotifier:
         )
         return self.client.send_message(text=text)
 
+    def notify_full_avatar_fallback(self, run_id: str, reason: str) -> dict:
+        """Alerta de emergência (V1/V6): o vídeo saiu no layout full_avatar.
+
+        O full_avatar é só emergência: mascote parado sobre fundo da marca,
+        sem nenhuma cena. Nunca deve acontecer silenciosamente — quando a
+        esteira cai nele, o dono precisa saber para investigar o b-roll.
+        """
+        text = (
+            f"⚠️ <b>ViralPanel — Fallback full_avatar (emergência)</b>\n"
+            f"• <b>Run ID:</b> <code>{run_id}</code>\n"
+            f"• <b>Motivo:</b> {reason}\n"
+            "• O vídeo final saiu com o mascote parado, sem cenas. "
+            "Verifique o b-roll (banco de vídeos / IA / foto com movimento)."
+        )
+        return self.client.send_message(text=text)
+
     def notify_pipeline_success(self, run_id: str, summary: dict) -> dict:
         text = (
             f"🎬 <b>Pipeline Finalizado com Sucesso!</b>\n"
