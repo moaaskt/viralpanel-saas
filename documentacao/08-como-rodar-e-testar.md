@@ -43,6 +43,13 @@ celery -A viralpanel.celery_app worker --loglevel=info --pool=solo
 
 No Linux, `--pool=solo` pode ser omitido.
 
+**Fase 4 (E1, 12/12/2026):** em produção (compose), são 3 workers
+separados por fila — `celery_worker_discovery` (`-Q discovery`,
+concorrência 2), `celery_worker_render` (`-Q render`, concorrência 1)
+e `celery_worker_publish` (`-Q publish`, concorrência 2). O comando
+acima (sem `-Q`) continua válido p/ desenvolvimento — atende a fila
+`default`.
+
 ### 4) Front-end (outro terminal)
 
 ```bash
@@ -68,7 +75,10 @@ criaram, cada uma, uma migration **004** diferente (ver
 aplicado em 12/12/2026:** as migrations agora são 004 (nicho),
 005 (tenants), 006 (canais), 007 (conexões), 008 (tabela
 `niches`) e 009 (unicidade composta url+niche), com cabeça única
-em 009 — `alembic upgrade head` pode rodar normalmente.
+em 009 — `alembic upgrade head` pode rodar normalmente. **Fases
+4–6 (12/12/2026):** 010 (aprovação por canal), 011 (índice
+`publications`) e 012 (contexto da publicação); cabeça única
+`012`.
 
 ## Testar os nichos
 

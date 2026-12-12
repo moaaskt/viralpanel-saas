@@ -77,26 +77,41 @@
   bug de setup de teste (settings lidas em dois módulos), não
   falta de chave; hoje passam com mocks (commit `55c5c50`).
 
+## ✅ Fases 4–6 — FEITAS em 12/12/2026
+
+- **E1–E6 (escala):** filas separadas, `visibility_timeout` 4 h,
+  storage local/S3, aprovação por canal, índice + cache no `/stats`,
+  contexto gravado na publicação. Commits `4cb7c54`, `d1b6175`,
+  `bda49df`, `1bae696`, `8f7df03`.
+- **X1–X6 (externos):** decisões do Moacir em ADRs 0001–0004
+  (conteúdo original, TTS Edge, orçamento zero, Groq
+  `openai/gpt-oss-120b`); token expirado marca conexão `expired` +
+  alerta; dispatch TikTok no Celery; Wikimedia Commons como 3º
+  provedor de b-roll. Commits `aae9984`, `ff1a884`, `9511504`.
+- **D1–D8 (documentação):** esta pasta atualizada com o estado real
+  das Fases 4–6 (ver `10-plano-claude-estado.md`).
+- **Decisões do dono do produto:** X1 e orçamento do V4 **decididos**
+  em 12/12/2026 (ADRs 0001 e 0003) — ver `07-tokens-apis-bloqueios.md`.
+
 ## ⏳ Falta
 
-- **Fases 4–6 inteiras (E1–E6, X1–X6, D1–D8 como código):**
-  não feitas, aguardando confirmação do Moacir.
-- **Decisões do dono do produto:** X1 (fonte de conteúdo) e
-  orçamento por vídeo do V4, antes da fase 3 em produção.
 - **CI no repo novo:** o workflow `.github/workflows/ci.yml` foi
   removido no primeiro push (token sem escopo `workflow`); voltar
   com um token com esse escopo.
 - **Provar o histórico de ponta a ponta:** backfill contra banco
   real e conferência na tela Publicações.
 - **Desbloqueios externos:** TikTok produção (app auditado),
-  cookies do TikTok, Edge-TTS estável, tokens renovados.
+  cookies do TikTok, Edge-TTS estável, tokens renovados; X3 (app
+  Google publicar/verificar), X4 (auditoria TikTok), X5 (token de
+  longa duração do Facebook) — dependem das contas do Moacir.
 - **Vídeos do cronograma Zunto 12–25/12:** 1 fato por dia, lista
   de 5 só 2x/semana; estreia 12/12 às 18h30 é 1 fato sobre gatos
   (a lista de corpo humano está segurada).
 
 ## Próximos passos (ordem sugerida)
 
-1. Moacir confirma se continua as fases 4–6.
+1. ~~Moacir confirma se continua as fases 4–6.~~ ✅ Feito em
+   12/12/2026 — Moacir autorizou trabalhar sozinho até o final.
 2. ~~Merge das 3 branches (Fase 1 → 1B → 2–3), reconciliando
    migration 004 e o Beat; rodar a suíte completa e anexar o
    resultado ao PR.~~ ✅ Feito em 12/12/2026 (suíte 572 passed,
@@ -104,4 +119,6 @@
 3. Moacir testa o fork SaaS em casa (`feature/nichos-saas`).
 4. Validar a página de nichos e o vídeo de amostra.
 5. Resolver o token do Facebook e a CI.
-6. Decidir X1 e o orçamento de vídeo antes de qualquer cobrança.
+6. ~~Decidir X1 e o orçamento de vídeo antes de qualquer cobrança.~~
+   ✅ Decidido em 12/12/2026 (ADRs 0001 e 0003); orçamento zero —
+   nenhuma cobrança acontece.
