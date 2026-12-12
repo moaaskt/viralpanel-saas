@@ -81,6 +81,7 @@ def send_approval_request(
     hook: str = "",
     score: float | None = None,
     preview: str = "",
+    chat_id: str | None = None,
 ) -> dict:
     """Envia o pedido de aprovação: preview com fatos/fontes + vídeo com botões.
 
@@ -88,10 +89,16 @@ def send_approval_request(
     vídeo, porque a legenda do vídeo é limitada a 1024 caracteres e os fatos
     com fontes não caberiam nela. Sem preview, o comportamento é o de antes
     (só o vídeo com gancho e score).
+
+    ``chat_id`` (E4): chat do dono do canal; sem ele, vale o chat padrão
+    do cliente (TELEGRAM_CHAT_ID global).
     """
     if preview and preview.strip():
         # Escapa HTML porque o texto vem do roteiro (conteúdo do LLM).
-        client.send_message(text=html.escape(preview.strip()[:MAX_PREVIEW_CHARS]))
+        client.send_message(
+            text=html.escape(preview.strip()[:MAX_PREVIEW_CHARS]),
+            chat_id=chat_id,
+        )
     score_str = f"{score:.1f}" if score is not None else "N/A"
     caption = (
         f"🎥 <b>Preview — Aprovação Supervisionada</b>\n"
@@ -101,6 +108,9 @@ def send_approval_request(
         f"Deseja aprovar a publicação deste vídeo nas redes?"
     )
     markup = build_approval_inline_keyboard(run_id)
-    return client.send_video(video_path=video_path, caption=caption, reply_markup=markup)
+    return client.send_video(
+        video_path=video_path, caption=caption, reply_markup=markup,
+        chat_id=chat_id,
+    )
 
 

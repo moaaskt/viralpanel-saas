@@ -487,12 +487,16 @@ def _run_pipeline(
     _set_stage(db, run, "supervision", summary)
     run.run_metadata = summary
     db.commit()
+    # E4: o canal define o modo de aprovação; broll_ok diz se o vídeo é
+    # animado e validado (manifesto presente) — regra do modo automático.
     approval_status = supervision_service.handle_post_production(
         db=db,
         run=run,
         final_asset=final_asset,
         hook=script.hook or "",
         score=best.score,
+        channel=channel,
+        broll_ok=broll_manifest is not None,
     )
     summary["approval_status"] = approval_status
 

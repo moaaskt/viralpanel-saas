@@ -80,6 +80,17 @@ class Channel(Base):
     )
     schedule: Mapped[dict | None] = mapped_column(JSON, default=dict)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # E4: aprovação por canal. ``approval_mode``: "manual" (padrão — o
+    # pedido vai ao Telegram e nada publica sem o dono aprovar) ou "auto"
+    # (aprova sozinho quando as regras objetivas passam: vídeo animado
+    # validado pelo b-roll e score >= auto_min_score, quando definido).
+    # ``telegram_chat_id``: chat do dono do canal no modo manual; sem ele,
+    # vale o TELEGRAM_CHAT_ID global.
+    approval_mode: Mapped[str] = mapped_column(
+        String(16), default="manual", nullable=False
+    )
+    auto_min_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now

@@ -43,6 +43,24 @@ def _build_approval_preview(final_asset: Asset) -> str:
         return ""
 
 
+def _auto_approval_check(channel, score: float | None, broll_ok: bool | None) -> tuple[bool, str]:
+    """Regras objetivas do modo automático do canal (E4).
+
+    Aprova só quando: (1) o vídeo é animado e passou no validador do
+    b-roll (``broll_ok`` — None significa "sem informação", e aí NÃO
+    aprova: fail-closed); (2) o score atinge o mínimo do canal, quando
+    definido. Qualquer regra reprovada cai no fluxo manual (nada publica
+    sem o dono aprovar).
+    """
+    if broll_ok is not True:
+        return False, "vídeo sem b-roll validado (fallback ou sem informação)"
+    min_score = getattr(channel, "auto_min_score", None)
+    if min_score is not None:
+        if score is None or score < min_score:
+            return False, f"score {score} abaixo do mínimo do canal ({min_score})"
+    return True, ""
+
+
 def _append_bounded(items: list, value, max_entries: int = MAX_PROCESSED_CALLBACKS) -> list:
     updated = [item for item in items if item != value]
     updated.append(value)
@@ -111,8 +129,17 @@ class SupervisionService:
         final_asset: Asset,
         hook: str = "",
         score: float | None = None,
+        channel=None,
+        broll_ok: bool | None = None,
     ) -> str:
-        """Retorna o status de aprovação ('awaiting_approval' ou 'approved')."""
+        """Retorna o status de aprovação ('awaiting_approval' ou 'approved').
+
+        E4: ``channel`` com ``approval_mode == "auto"`` aprova sozinho
+        quando as regras objetivas passam (vídeo animado validado +
+        score mínimo); se alguma regra reprovar, cai no fluxo manual.
+        ``channel.telegram_chat_id`` (modo manual) recebe o pedido no
+        chat do dono do canal, em vez do chat global.
+        """
         meta = dict(run.run_metadata or {})
         meta.setdefault("final_asset_id", final_asset.id)
         if not self.supervised_mode:
@@ -131,6 +158,34 @@ class SupervisionService:
             )
             return "approved"
 
+        if channel is not None and getattr(channel, "approval_mode", "manual") == "auto":
+            auto_ok, auto_reason = _auto_approval_check(channel, score, broll_ok)
+            meta["approval_mode"] = "auto"
+            if auto_ok:
+                meta["approval_status"] = "approved"
+                meta["approved_asset_id"] = final_asset.id
+                meta["auto_approval"] = {"score": score, "broll_ok": broll_ok}
+                run.run_metadata = meta
+                if final_asset.script and final_asset.script.source_video:
+                    final_asset.script.source_video.status = "approved"
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    raise
+                self.notifier.notify_stage_completed(
+                    run.id,
+                    "supervision",
+                    {"mode": "auto", "channel_id": channel.id, "approval_status": "approved"},
+                )
+                return "approved"
+            meta["auto_approval_denied"] = auto_reason
+            logger.info(
+                "Canal %s em modo auto, mas regras reprovaram (%s); "
+                "pedido manual no Telegram.",
+                channel.id, auto_reason,
+            )
+
         send_approval_request(
             client=self.client,
             run_id=run.id,
@@ -138,6 +193,7 @@ class SupervisionService:
             hook=hook,
             score=score,
             preview=_build_approval_preview(final_asset),
+            chat_id=getattr(channel, "telegram_chat_id", None) if channel else None,
         )
         meta["approval_status"] = "awaiting_approval"
         run.run_metadata = meta

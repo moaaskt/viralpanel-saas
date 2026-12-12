@@ -172,7 +172,11 @@ class TriggerPipelineRequest(BaseModel):
 
 
 class ChannelSchema(BaseModel):
-    """Um canal (M1): nicho + grade de horários + fuso, por tenant."""
+    """Um canal (M1): nicho + grade de horários + fuso, por tenant.
+
+    E4: ``approval_mode`` ("manual" | "auto"), ``auto_min_score`` e
+    ``telegram_chat_id`` do canal.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -183,6 +187,9 @@ class ChannelSchema(BaseModel):
     timezone: str
     schedule: Optional[Dict[str, List[str]]] = None
     active: bool
+    approval_mode: str = "manual"
+    auto_min_score: Optional[float] = None
+    telegram_chat_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -195,6 +202,9 @@ class ChannelCreate(BaseModel):
     timezone: str = "America/Sao_Paulo"
     schedule: Optional[Dict[str, List[str]]] = None
     active: bool = True
+    approval_mode: str = "manual"
+    auto_min_score: Optional[float] = None
+    telegram_chat_id: Optional[str] = None
 
 
 class ChannelUpdate(BaseModel):
@@ -204,6 +214,9 @@ class ChannelUpdate(BaseModel):
     timezone: Optional[str] = None
     schedule: Optional[Dict[str, List[str]]] = None
     active: Optional[bool] = None
+    approval_mode: Optional[str] = None
+    auto_min_score: Optional[float] = None
+    telegram_chat_id: Optional[str] = None
 
 
 class ConnectionSchema(BaseModel):

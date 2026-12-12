@@ -595,6 +595,26 @@ def list_channels(
     ).all()
 
 
+def _validate_channel_approval(
+    approval_mode: str | None, auto_min_score: float | None
+) -> tuple[str | None, float | None]:
+    """Valida o modo de aprovação do canal (E4)."""
+    if approval_mode is None and auto_min_score is None:
+        return None, None
+    mode = (approval_mode or "manual").strip().lower()
+    if mode not in ("manual", "auto"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"approval_mode inválido: {approval_mode!r} (use 'manual' ou 'auto').",
+        )
+    if auto_min_score is not None and not (0 <= auto_min_score <= 100):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="auto_min_score deve estar entre 0 e 100.",
+        )
+    return mode, auto_min_score
+
+
 @router.post(
     "/channels",
     response_model=ChannelSchema,
@@ -615,6 +635,9 @@ def create_channel(
             detail=str(exc),
         )
     _validate_channel_timezone(body.timezone)
+    approval_mode, auto_min_score = _validate_channel_approval(
+        body.approval_mode, body.auto_min_score
+    )
     channel = Channel(
         tenant_id=user.tenant_id,
         niche_id=body.niche_id,
@@ -622,6 +645,9 @@ def create_channel(
         timezone=body.timezone,
         schedule=_validate_channel_schedule(body.schedule),
         active=body.active,
+        approval_mode=approval_mode or "manual",
+        auto_min_score=auto_min_score,
+        telegram_chat_id=body.telegram_chat_id,
     )
     db.add(channel)
     db.commit()
@@ -660,6 +686,17 @@ def update_channel(
         channel.schedule = _validate_channel_schedule(body.schedule)
     if body.active is not None:
         channel.active = body.active
+    if body.approval_mode is not None or body.auto_min_score is not None:
+        mode, min_score = _validate_channel_approval(
+            body.approval_mode if body.approval_mode is not None
+            else channel.approval_mode,
+            body.auto_min_score if body.auto_min_score is not None
+            else channel.auto_min_score,
+        )
+        channel.approval_mode = mode or channel.approval_mode
+        channel.auto_min_score = min_score
+    if body.telegram_chat_id is not None:
+        channel.telegram_chat_id = body.telegram_chat_id
     db.commit()
     db.refresh(channel)
     return channel
