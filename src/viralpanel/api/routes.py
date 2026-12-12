@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hmac
 import json
 import threading
+from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 import redis
@@ -13,17 +14,21 @@ from sqlalchemy.orm import Session
 from viralpanel.api.schemas import (
     AssetSchema,
     HealthResponse,
+    NicheSchema,
+    NicheTemaSchema,
     PipelineRunSchema,
     PublicationSchema,
     ScriptSchema,
     SourceVideoSchema,
     StatsResponse,
+    TriggerPipelineRequest,
     TriggerResponse,
 )
 from viralpanel.config import get_settings
 from viralpanel.database import get_db_session
 from viralpanel.idempotency import IdempotencyManager
 from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo
+from viralpanel.niches import get_niche, load_niches
 from viralpanel.observability.pagination import (
     TOTAL_COUNT_HEADER,
     apply_list_query,
@@ -71,6 +76,24 @@ ASSET_SORTS = {
 
 _redis_clients: dict[str, redis.Redis] = {}
 _redis_clients_lock = threading.Lock()
+
+#: config/niches.yaml do repo (caminho absoluto: a API não depende do CWD).
+_NICHES_PATH = Path(__file__).resolve().parents[3] / "config" / "niches.yaml"
+
+
+def _niche_to_schema(niche) -> NicheSchema:
+    """Converte o dataclass Niche (viralpanel.niches) para o schema da API."""
+    return NicheSchema(
+        id=niche.id,
+        display_name=niche.display_name,
+        tema=NicheTemaSchema(
+            topicos=list(niche.tema.topicos),
+            hashtags=list(niche.tema.hashtags),
+            buscas=list(niche.tema.buscas),
+        ),
+        tom_da_voz=niche.tom_da_voz,
+        cor_da_legenda=niche.cor_da_legenda,
+    )
 
 
 def _get_redis_client(redis_url: str) -> redis.Redis:
@@ -246,19 +269,60 @@ def get_run(run_id: str, db: Session = Depends(get_db_session)) -> PipelineRun:
     return run
 
 
+@router.get("/niches", response_model=List[NicheSchema])
+def list_niches_api() -> List[NicheSchema]:
+    """Lista os nichos configurados em config/niches.yaml."""
+    return [_niche_to_schema(niche) for niche in load_niches(_NICHES_PATH)]
+
+
+@router.get("/niches/{niche_id}", response_model=NicheSchema)
+def get_niche_api(niche_id: str) -> NicheSchema:
+    """Detalhe de um nicho pelo id; 404 se desconhecido."""
+    try:
+        niche = get_niche(niche_id, _NICHES_PATH)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    return _niche_to_schema(niche)
+
+
 @router.post("/runs/trigger", response_model=TriggerResponse)
-def trigger_pipeline(db: Session = Depends(get_db_session)) -> TriggerResponse:
+def trigger_pipeline(
+    body: Optional[TriggerPipelineRequest] = None,
+    db: Session = Depends(get_db_session),
+) -> TriggerResponse:
     """Trigger the daily automation pipeline manually via Celery.
 
     Antes de disparar, reconcilia runs travadas, para o novo disparo
     começar limpo (a run antiga morta não fica "Em Andamento" ao lado).
     Usa a sessão injetada (mesmo padrão dos outros endpoints) para o
     teste não depender do banco real.
+
+    Body opcional ``{"niche": "<id>"}``: repassa o nicho para
+    trigger_daily_pipeline; nicho desconhecido retorna 400 sem
+    disparar a esteira. Sem body/nicho, o comportamento é o atual
+    (Zunto/curiosidades).
     """
+    niche = body.niche if body is not None else None
+    # Validação ANTES do try/except abaixo: um HTTPException levantado
+    # dentro dele seria convertido em 500 pelo handler genérico.
+    if niche is not None:
+        try:
+            get_niche(niche, _NICHES_PATH)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            )
     try:
         mark_stale_runs_failed(db)
         from viralpanel.tasks import trigger_daily_pipeline
-        task = trigger_daily_pipeline.delay()
+        if niche is not None:
+            task = trigger_daily_pipeline.delay(niche=niche)
+        else:
+            task = trigger_daily_pipeline.delay()
         return TriggerResponse(
             task_id=str(task.id),
             message="Esteira diária disparada com sucesso na fila Celery.",

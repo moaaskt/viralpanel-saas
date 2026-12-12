@@ -92,3 +92,33 @@ class PublicationSchema(BaseModel):
 class TriggerResponse(BaseModel):
     task_id: str
     message: str
+
+
+class NicheTemaSchema(BaseModel):
+    """Tema do nicho: o que a garimpagem busca."""
+
+    topicos: List[str] = []
+    hashtags: List[str] = []
+    buscas: List[str] = []
+
+
+class NicheSchema(BaseModel):
+    """Um nicho do ViralPanel SaaS: só tema, tom da voz e cor da legenda."""
+
+    id: str
+    display_name: str
+    tema: NicheTemaSchema
+    tom_da_voz: str
+    cor_da_legenda: str
+
+
+class TriggerPipelineRequest(BaseModel):
+    """Body opcional de POST /runs/trigger.
+
+    ``niche`` é o id de um nicho conhecido (config/niches.yaml). Sem ele,
+    a esteira roda no comportamento atual (Zunto/curiosidades). A
+    existência do nicho é validada na rota (get_niche -> 400), e não
+    num validador Pydantic, porque falha de validador viraria 422.
+    """
+
+    niche: Optional[str] = None

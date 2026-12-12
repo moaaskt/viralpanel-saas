@@ -121,9 +121,39 @@ export const fetchAssets = async (scriptId?: string): Promise<Asset[]> => {
   return items;
 };
 
-export const triggerPipeline = async (): Promise<TriggerResponse> => {
-  const { data } = await api.post<TriggerResponse>('/runs/trigger');
-  return data;
+export const triggerPipeline = async (nicheId?: string): Promise<TriggerResponse> => {
+  const body = nicheId ? { niche: nicheId } : {}
+  const { data } = await api.post<TriggerResponse>('/runs/trigger', body)
+  return data
+};
+
+// ------------------------------------------------------------------
+// Nichos (personalização por perfil: tema, tom da voz, cor da legenda)
+// ------------------------------------------------------------------
+
+export interface NicheTheme {
+  topicos: string[]
+  hashtags: string[]
+  buscas: string[]
+}
+
+export interface Niche {
+  id: string
+  display_name: string
+  tema: NicheTheme
+  tom_da_voz: string
+  cor_da_legenda: string
+}
+
+export const fetchNiches = async (): Promise<Niche[]> => {
+  const { data } = await api.get<Niche[] | { nichos: Niche[] }>('/niches')
+  if (Array.isArray(data)) return data
+  return data.nichos ?? []
+};
+
+export const fetchNiche = async (id: string): Promise<Niche> => {
+  const { data } = await api.get<Niche>(`/niches/${encodeURIComponent(id)}`)
+  return data
 };
 
 // ------------------------------------------------------------------

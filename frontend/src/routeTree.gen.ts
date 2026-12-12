@@ -18,6 +18,7 @@ import { Route as errors503RouteImport } from './routes/(errors)/503'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedSettingsRouteRouteImport } from './routes/_authenticated/settings/route'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
+import { Route as AuthenticatedNichesIndexRouteImport } from './routes/_authenticated/niches/index'
 import { Route as AuthenticatedObservabilityIndexRouteImport } from './routes/_authenticated/observability/index'
 import { Route as AuthenticatedPipelineIndexRouteImport } from './routes/_authenticated/pipeline/index'
 import { Route as AuthenticatedPublicationsIndexRouteImport } from './routes/_authenticated/publications/index'
@@ -72,6 +73,12 @@ const AuthenticatedErrorsErrorRoute =
   AuthenticatedErrorsErrorRouteImport.update({
     id: '/errors/$error',
     path: '/errors/$error',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedNichesIndexRoute =
+  AuthenticatedNichesIndexRouteImport.update({
+    id: '/niches/',
+    path: '/niches/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedObservabilityIndexRoute =
@@ -142,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/display': typeof AuthenticatedSettingsDisplayRoute
   '/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/niches/': typeof AuthenticatedNichesIndexRoute
   '/observability/': typeof AuthenticatedObservabilityIndexRoute
   '/pipeline/': typeof AuthenticatedPipelineIndexRoute
   '/publications/': typeof AuthenticatedPublicationsIndexRoute
@@ -160,6 +168,7 @@ export interface FileRoutesByTo {
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/display': typeof AuthenticatedSettingsDisplayRoute
   '/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/niches': typeof AuthenticatedNichesIndexRoute
   '/observability': typeof AuthenticatedObservabilityIndexRoute
   '/pipeline': typeof AuthenticatedPipelineIndexRoute
   '/publications': typeof AuthenticatedPublicationsIndexRoute
@@ -181,6 +190,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/_authenticated/settings/display': typeof AuthenticatedSettingsDisplayRoute
   '/_authenticated/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/_authenticated/niches/': typeof AuthenticatedNichesIndexRoute
   '/_authenticated/observability/': typeof AuthenticatedObservabilityIndexRoute
   '/_authenticated/pipeline/': typeof AuthenticatedPipelineIndexRoute
   '/_authenticated/publications/': typeof AuthenticatedPublicationsIndexRoute
@@ -202,6 +212,7 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/display'
     | '/settings/notifications'
+    | '/niches/'
     | '/observability/'
     | '/pipeline/'
     | '/publications/'
@@ -220,6 +231,7 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/display'
     | '/settings/notifications'
+    | '/niches'
     | '/observability'
     | '/pipeline'
     | '/publications'
@@ -240,6 +252,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/appearance'
     | '/_authenticated/settings/display'
     | '/_authenticated/settings/notifications'
+    | '/_authenticated/niches/'
     | '/_authenticated/observability/'
     | '/_authenticated/pipeline/'
     | '/_authenticated/publications/'
@@ -319,6 +332,13 @@ declare module '@tanstack/react-router' {
       path: '/errors/$error'
       fullPath: '/errors/$error'
       preLoaderRoute: typeof AuthenticatedErrorsErrorRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/niches/': {
+      id: '/_authenticated/niches/'
+      path: '/niches'
+      fullPath: '/niches/'
+      preLoaderRoute: typeof AuthenticatedNichesIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/observability/': {
@@ -414,6 +434,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSettingsRouteRoute: typeof AuthenticatedSettingsRouteRouteWithChildren
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedErrorsErrorRoute: typeof AuthenticatedErrorsErrorRoute
+  AuthenticatedNichesIndexRoute: typeof AuthenticatedNichesIndexRoute
   AuthenticatedObservabilityIndexRoute: typeof AuthenticatedObservabilityIndexRoute
   AuthenticatedPipelineIndexRoute: typeof AuthenticatedPipelineIndexRoute
   AuthenticatedPublicationsIndexRoute: typeof AuthenticatedPublicationsIndexRoute
@@ -424,6 +445,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSettingsRouteRoute: AuthenticatedSettingsRouteRouteWithChildren,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedErrorsErrorRoute: AuthenticatedErrorsErrorRoute,
+  AuthenticatedNichesIndexRoute: AuthenticatedNichesIndexRoute,
   AuthenticatedObservabilityIndexRoute: AuthenticatedObservabilityIndexRoute,
   AuthenticatedPipelineIndexRoute: AuthenticatedPipelineIndexRoute,
   AuthenticatedPublicationsIndexRoute: AuthenticatedPublicationsIndexRoute,

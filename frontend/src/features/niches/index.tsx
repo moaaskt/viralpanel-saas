@@ -1,0 +1,461 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Hash,
+  Layers,
+  Loader2,
+  Mic,
+  Play,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Star,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { ViralHeader } from '@/components/layout/viral-header'
+import { Main } from '@/components/layout/main'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  fetchHealth,
+  fetchNiches,
+  triggerPipeline,
+  type HealthResponse,
+  type Niche,
+} from '@/services/api'
+
+const ZUNTO_NICHE_ID = 'curiosidades'
+
+function isZunto(niche: Niche) {
+  return niche.id === ZUNTO_NICHE_ID
+}
+
+export function NichesPage() {
+  const [health, setHealth] = useState<HealthResponse | null>(null)
+  const [niches, setNiches] = useState<Niche[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [triggering, setTriggering] = useState(false)
+
+  const selected = niches.find((n) => n.id === selectedId) ?? null
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setLoadError(null)
+    try {
+      const [hData, nData] = await Promise.all([
+        fetchHealth().catch(() => null),
+        fetchNiches(),
+      ])
+      setHealth(hData)
+      setNiches(nData)
+      // Padrão: Zunto (curiosidades) já vem selecionado
+      if (nData.some((n) => n.id === ZUNTO_NICHE_ID)) {
+        setSelectedId(ZUNTO_NICHE_ID)
+      } else if (nData.length > 0) {
+        setSelectedId(nData[0].id)
+      }
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Não foi possível carregar os nichos.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  const handleConfirmTrigger = async () => {
+    if (!selected) return
+    setTriggering(true)
+    try {
+      const res = await triggerPipeline(selected.id)
+      toast.success(`Esteira do nicho ${selected.display_name} disparada!`, {
+        description: `Task ID: ${res.task_id}`,
+      })
+      setConfirmOpen(false)
+    } catch (err: unknown) {
+      toast.error(`Falha ao disparar a esteira do nicho ${selected.display_name}`, {
+        description: err instanceof Error ? err.message : undefined,
+      })
+    } finally {
+      setTriggering(false)
+    }
+  }
+
+  return (
+    <>
+      <ViralHeader
+        title='Nichos'
+        subtitle='Escolha um nicho para disparar a esteira com tema, tom de voz e cor de legenda próprios'
+        health={health}
+        isLoading={loading}
+        onRefresh={() => void loadData()}
+      />
+
+      <Main className='flex flex-col gap-6 p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full'>
+        {loading ? (
+          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3' aria-busy='true'>
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Card key={i} className='rounded-xl border border-border/80 bg-card shadow-xs'>
+                <CardHeader className='p-5 pb-3'>
+                  <Skeleton className='h-5 w-32' />
+                  <Skeleton className='h-3 w-48 mt-1' />
+                </CardHeader>
+                <CardContent className='p-5 pt-0 space-y-3'>
+                  <Skeleton className='h-4 w-full' />
+                  <Skeleton className='h-4 w-3/4' />
+                  <Skeleton className='h-4 w-1/2' />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : loadError ? (
+          <Card className='rounded-xl border border-border/80 bg-card shadow-xs'>
+            <CardContent className='flex flex-col items-center justify-center py-12 text-center px-4'>
+              <AlertCircle className='size-10 text-rose-600 dark:text-rose-400 opacity-70 mb-2' />
+              <p className='text-sm font-semibold text-foreground'>
+                Não foi possível carregar os nichos.
+              </p>
+              <p className='text-xs text-muted-foreground mt-0.5 max-w-md'>
+                Verifique se o back-end está no ar e se o endpoint GET /niches já foi
+                publicado. {loadError}
+              </p>
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() => void loadData()}
+                className='mt-4 gap-1.5 text-xs h-8 font-medium'
+              >
+                <RefreshCw className='size-3.5' />
+                Tentar novamente
+              </Button>
+            </CardContent>
+          </Card>
+        ) : niches.length === 0 ? (
+          <Card className='rounded-xl border border-border/80 bg-card shadow-xs'>
+            <CardContent className='flex flex-col items-center justify-center py-12 text-center px-4'>
+              <Layers className='size-10 opacity-30 mb-2 text-muted-foreground' />
+              <p className='text-sm font-semibold text-foreground'>
+                Nenhum nicho cadastrado.
+              </p>
+              <p className='text-xs text-muted-foreground mt-0.5'>
+                Os nichos são definidos em config/niches.yaml no back-end.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            {/* Grade de nichos */}
+            <div
+              className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
+              role='group'
+              aria-label='Nichos disponíveis'
+            >
+              {niches.map((niche) => {
+                const isSelected = niche.id === selectedId
+                const zunto = isZunto(niche)
+                return (
+                  <button
+                    key={niche.id}
+                    type='button'
+                    onClick={() => setSelectedId(niche.id)}
+                    aria-pressed={isSelected}
+                    aria-label={`Selecionar nicho ${niche.display_name}`}
+                    className={`text-left rounded-xl border bg-card shadow-xs transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary hover:shadow-sm ${
+                      isSelected
+                        ? 'border-primary ring-2 ring-primary/40'
+                        : 'border-border/80 hover:border-border'
+                    }`}
+                  >
+                    <div className='p-5 pb-3'>
+                      <div className='flex items-start justify-between gap-2'>
+                        <h3 className='text-base font-bold text-foreground'>
+                          {niche.display_name}
+                        </h3>
+                        {zunto && (
+                          <Badge className='gap-1 bg-amber-500 text-white hover:bg-amber-500 dark:bg-amber-600 dark:hover:bg-amber-600 shrink-0'>
+                            <Star className='size-3' />
+                            Padrão / Zunto
+                          </Badge>
+                        )}
+                      </div>
+                      {isSelected && (
+                        <p className='text-[11px] font-semibold text-primary mt-0.5 flex items-center gap-1'>
+                          <CheckCircle2 className='size-3' />
+                          Nicho selecionado
+                        </p>
+                      )}
+                    </div>
+                    <div className='px-5 pb-5 space-y-3 text-xs'>
+                      {/* Tópicos */}
+                      <div>
+                        <p className='text-[10px] uppercase font-bold tracking-wider text-muted-foreground mb-1.5'>
+                          Tópicos
+                        </p>
+                        <div className='flex flex-wrap gap-1.5'>
+                          {niche.tema.topicos.map((topico) => (
+                            <Badge key={topico} variant='secondary' className='font-medium'>
+                              {topico}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                      {/* Hashtags */}
+                      <div>
+                        <p className='text-[10px] uppercase font-bold tracking-wider text-muted-foreground mb-1.5'>
+                          Hashtags
+                        </p>
+                        <div className='flex flex-wrap gap-1.5'>
+                          {niche.tema.hashtags.map((tag) => (
+                            <span
+                              key={tag}
+                              className='inline-flex items-center gap-0.5 text-sky-700 dark:text-sky-400 font-medium'
+                            >
+                              <Hash className='size-3' />
+                              {tag.replace(/^#/, '')}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      {/* Tom da voz */}
+                      <div className='flex items-start gap-1.5'>
+                        <Mic className='size-3.5 text-muted-foreground shrink-0 mt-0.5' />
+                        <p className='text-muted-foreground italic leading-snug'>
+                          “{niche.tom_da_voz}”
+                        </p>
+                      </div>
+                      {/* Cor da legenda */}
+                      <div className='flex items-center gap-2 pt-1 border-t border-border/60'>
+                        <span
+                          className='size-5 rounded-md border border-border shrink-0'
+                          style={{ backgroundColor: niche.cor_da_legenda }}
+                          aria-hidden='true'
+                        />
+                        <span className='text-muted-foreground'>Cor da legenda</span>
+                        <code className='font-mono font-semibold text-foreground'>
+                          {niche.cor_da_legenda}
+                        </code>
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Prévia da personalização do nicho selecionado */}
+            {selected && (
+              <Card className='rounded-xl border border-border/80 bg-card shadow-xs overflow-hidden'>
+                <CardHeader className='p-5 pb-3 border-b border-border/60 bg-muted/20'>
+                  <div className='flex items-center justify-between gap-3 flex-wrap'>
+                    <div>
+                      <CardTitle className='text-sm font-bold uppercase tracking-wider text-foreground'>
+                        Prévia — {selected.display_name}
+                      </CardTitle>
+                      <CardDescription className='text-xs mt-0.5'>
+                        Assim a personalização deste nicho aparece no vídeo final
+                      </CardDescription>
+                    </div>
+                    {isZunto(selected) && (
+                      <Badge className='gap-1 bg-amber-500 text-white hover:bg-amber-500 dark:bg-amber-600 dark:hover:bg-amber-600'>
+                        <Star className='size-3' />
+                        Perfil nº 1 — Zunto
+                      </Badge>
+                    )}
+                  </div>
+                </CardHeader>
+                <CardContent className='p-5'>
+                  <div className='grid gap-6 lg:grid-cols-2'>
+                    {/* Caixa de legenda estilo vídeo */}
+                    <div>
+                      <p className='text-[10px] uppercase font-bold tracking-wider text-muted-foreground mb-2'>
+                        Legenda no vídeo
+                      </p>
+                      <div className='rounded-lg bg-black p-4 min-h-[120px] flex items-end'>
+                        <p className='text-lg sm:text-xl font-bold leading-snug text-white'>
+                          Você sabia que{' '}
+                          <span style={{ color: selected.cor_da_legenda }}>
+                            {selected.tema.topicos[0] ?? selected.display_name.toLowerCase()}
+                          </span>{' '}
+                          pode te surpreender?
+                        </p>
+                      </div>
+                      <p className='text-[11px] text-muted-foreground mt-2'>
+                        Fundo preto, texto branco e palavra-chave na cor do nicho (
+                        <code className='font-mono font-semibold text-foreground'>
+                          {selected.cor_da_legenda}
+                        </code>
+                        ).
+                      </p>
+                    </div>
+
+                    {/* Tema e tom */}
+                    <div className='space-y-4 text-xs'>
+                      <div>
+                        <p className='text-[10px] uppercase font-bold tracking-wider text-muted-foreground mb-1.5 flex items-center gap-1'>
+                          <Search className='size-3' />
+                          Buscas da garimpagem
+                        </p>
+                        <ul className='space-y-1 text-muted-foreground'>
+                          {selected.tema.buscas.map((busca) => (
+                            <li key={busca} className='flex gap-1.5'>
+                              <span aria-hidden='true'>•</span>
+                              <span>{busca}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <p className='text-[10px] uppercase font-bold tracking-wider text-muted-foreground mb-1.5 flex items-center gap-1'>
+                          <Mic className='size-3' />
+                          Tom da voz
+                        </p>
+                        <p className='text-foreground font-medium leading-snug'>
+                          {selected.tom_da_voz}
+                        </p>
+                      </div>
+                      <div className='flex items-center gap-2'>
+                        <span
+                          className='size-6 rounded-md border border-border shrink-0'
+                          style={{ backgroundColor: selected.cor_da_legenda }}
+                          aria-hidden='true'
+                        />
+                        <span className='text-muted-foreground'>Cor da legenda</span>
+                        <code className='font-mono font-semibold text-foreground'>
+                          {selected.cor_da_legenda}
+                        </code>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className='mt-6 pt-4 border-t border-border/60 flex flex-col sm:flex-row sm:items-center gap-3'>
+                    <Button
+                      onClick={() => setConfirmOpen(true)}
+                      className='gap-2 bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-xs'
+                    >
+                      <Play className='size-4' />
+                      Disparar esteira deste nicho
+                    </Button>
+                    <p className='text-[11px] text-muted-foreground'>
+                      Dispara a esteira completa (garimpagem, roteiro, render e
+                      publicação) usando o tema, o tom e a cor de{' '}
+                      <strong className='text-foreground'>{selected.display_name}</strong>.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </>
+        )}
+      </Main>
+
+      {/* Dialog de confirmação do disparo */}
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className='max-w-md border-border bg-card'>
+          <DialogHeader className='border-b border-border/60 pb-3'>
+            <div className='flex items-center gap-2.5'>
+              <div className='p-1.5 rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'>
+                <Sparkles className='size-4' />
+              </div>
+              <div>
+                <DialogTitle className='text-base font-bold text-foreground'>
+                  Disparar a esteira do nicho {selected?.display_name}?
+                </DialogTitle>
+                <DialogDescription className='text-xs mt-0.5'>
+                  A esteira vai rodar de verdade: garimpagem, roteiro, render e
+                  publicação com a personalização deste nicho.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {selected && (
+            <div className='space-y-3 py-2 text-xs'>
+              <div className='grid grid-cols-2 gap-3'>
+                <div className='rounded-lg border border-border/70 bg-muted/30 p-2.5'>
+                  <p className='text-[10px] uppercase font-bold text-muted-foreground'>
+                    Tópicos
+                  </p>
+                  <p className='mt-1 font-semibold text-foreground leading-snug'>
+                    {selected.tema.topicos.join(', ')}
+                  </p>
+                </div>
+                <div className='rounded-lg border border-border/70 bg-muted/30 p-2.5'>
+                  <p className='text-[10px] uppercase font-bold text-muted-foreground'>
+                    Tom da voz
+                  </p>
+                  <p className='mt-1 font-semibold text-foreground leading-snug'>
+                    {selected.tom_da_voz}
+                  </p>
+                </div>
+              </div>
+              <div className='flex items-center gap-2 rounded-lg border border-border/70 bg-muted/30 p-2.5'>
+                <span
+                  className='size-5 rounded-md border border-border shrink-0'
+                  style={{ backgroundColor: selected.cor_da_legenda }}
+                  aria-hidden='true'
+                />
+                <span className='text-muted-foreground'>Cor da legenda</span>
+                <code className='font-mono font-semibold text-foreground'>
+                  {selected.cor_da_legenda}
+                </code>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className='border-t border-border/60 pt-3'>
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => setConfirmOpen(false)}
+              disabled={triggering}
+              className='text-xs h-8 font-medium'
+            >
+              Cancelar
+            </Button>
+            <Button
+              size='sm'
+              onClick={() => void handleConfirmTrigger()}
+              disabled={triggering}
+              className='gap-1.5 text-xs h-8 font-medium bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-xs'
+            >
+              {triggering ? (
+                <>
+                  <Loader2 className='size-3.5 animate-spin' />
+                  Disparando…
+                </>
+              ) : (
+                <>
+                  <Play className='size-3.5' />
+                  Confirmar disparo
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

@@ -4,6 +4,7 @@ import {
   Film,
   Share2,
   Gauge,
+  LayoutGrid,
   Palette,
   Zap,
 } from 'lucide-react'
@@ -50,6 +51,11 @@ export const sidebarData: SidebarData = {
           title: 'Observabilidade',
           url: '/observability',
           icon: Gauge,
+        },
+        {
+          title: 'Nichos',
+          url: '/niches',
+          icon: LayoutGrid,
         },
       ],
     },
