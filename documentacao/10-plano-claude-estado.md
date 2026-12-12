@@ -221,6 +221,63 @@ estático). Correção: o validador agora trunca p/ 4 palavras em vez
 de rejeitar (commit `1693b86` — inclui a prévia 9:16 da página de
 Nichos; o build do front passa).
 
+## Vídeos de teste por nicho — 12/12/2026 ✅ (9/9 no Telegram)
+
+Um vídeo animado por nicho, via `scripts/e2e_nicho_video_telegram.py`
+(roteiro Gemini/Groq → Edge-TTS → b-roll Wikimedia → FFmpeg →
+prévia supervisionada no Telegram, `awaiting_approval`, **0
+publicações**). Todos em 1080x1920, layout reaction (animado, cortes
+2–4s), padrão v8 de legenda/avatar. Mensagens no Telegram do Moacir
+(bot moa_hermes_agent_bot):
+
+| Nicho | Fato | Duração | Cenas | Telegram msg |
+|---|---|---|---|---|
+| animais | Gatos não sentem gosto doce (Li et al., 2005) | 32,9s | 11 | 3658 (a 1ª prévia, 3657, tinha b-roll fora do tema — refeita) |
+| curiosidades | O mel nunca estraga (Smithsonian) | 37,9s | 16 | 3664 |
+| natureza | A Lua se afasta 3,8 cm/ano (NASA) | 33,6s | 11 | 3659 |
+| financas | Primeira bolsa de valores, Amsterdã 1602 | 37,2s | 14 | 3660 |
+| motivacao | Hábito leva 66 dias, não 21 (Lally et al., 2009) | 35,0s | 12 | 3661 |
+| tecnologia | Primeiro e-mail, 1971, Ray Tomlinson | 30,7s | 11 | 3662 |
+| inteligencia-artificial | IA nasceu em Dartmouth, 1956 | 33,4s | 12 | 3665 |
+| programacao | Primeiro bug foi uma mariposa, 1947 | 30,2s | 9 | 3663 |
+| memes | Primeiro vídeo do YouTube, "Me at the zoo", 2005 | 31,5s | 11 | 3666 |
+
+**Falhas encontradas e corrigidas durante a bateria (commits
+`6ab6fee`, `2deab61`, `b669d27`):**
+- *Relevância do b-roll:* a busca full-text do Commons devolvia
+  retrato de marajá, aquário de 1893 e sobremesa p/ um fato sobre
+  gatos. O provedor agora ordena pelo título do arquivo (palavras
+  da busca no título primeiro).
+- *Busca sem resultado:* a busca do Commons é AND — "vintage retro
+  computer 1950s" devolvia zero páginas (IA 2/9, programação 5/11
+  cenas resolvidas). O provedor agora relaxa a query tirando a
+  última palavra até achar algo.
+- *Roteiro curto:* o roteirista devolvia ~400 chars (≈20s) e o
+  validador exige 30–45s (mel: 4 tentativas, 18,6–22,9s). O E2E
+  agora guarda a melhor tentativa e pede 2 expansões ao roteirista;
+  as transcrições do mel e de Dartmouth ganharam detalhe verificado
+  da própria fonte citada.
+- *Telegram BUTTON_DATA_INVALID:* o botão de aprovação
+  `approve_platform:instagram:e2e-saas-inteligencia-artificial-20261212`
+  tinha 68 bytes (limite: 64) e o envio falhava — o vídeo da IA
+  estava pronto, só a prévia não chegou. Callback_data agora é
+  compacto (`ap:ig:<run_id>`); o parser aceita os dois formatos e o
+  builder recusa run_id que estouraria 64 bytes.
+- *Cota do Gemini esgotada:* em 12/12 a API Gemini devolveu 429
+  (cota 20, `retryDelay` ~20h) na verificação de fatos; o verificador
+  já degradava p/ "uncertain" e a geração caiu p/ o Groq
+  (`openai/gpt-oss-120b`), que funcionou. O verificador do Gemini
+  também refutou uma frase do roteiro de memes ("mostra apenas
+  elefantes") — refutação correta da frase, não do fato; o
+  roteiro foi refeito na nova tentativa.
+
+**Limitação honesta:** sem chave Pexels/Pixabay, o b-roll vem só do
+Wikimedia Commons — algumas cenas ficam fora do tema (ex.: abelha e
+estação de metrô no vídeo de memes; página de diário manuscrito no
+de animais). Layout, voz, fato e animação estão certos; a relevância
+das imagens melhora com chave de banco comercial. O Moacir valida
+os vídeos em 13/12/2026.
+
 ### D1–D8 — Documentação (fase 6)
 
 As divergências foram corrigidas **nesta pasta**, nesta

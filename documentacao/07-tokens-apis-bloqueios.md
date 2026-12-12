@@ -53,7 +53,10 @@ cascata de b-roll rejeita provedores de vídeo de terceiro.
    ao vivo e precisa ser revalidado antes do primeiro uso pago.
    **Fase 5 (12/12/2026):** o Wikimedia Commons entrou como terceiro
    provedor da cascata (sem chave, licença livre), então o b-roll
-   funciona mesmo sem chave Pexels/Pixabay.
+   funciona mesmo sem chave Pexels/Pixabay. **Cota do Gemini
+   esgotada em 12/12/2026:** a API devolveu 429 na verificação de
+   fatos (cota 20, `retryDelay` ~20h); a geração caiu p/ o Groq, que
+   funcionou — ver `10-plano-claude-estado.md` (vídeos de teste).
 4. **Edge-TTS instável** — 403 intermitente; quando cai, não dá
    para regravar narração com a mesma voz (foi o caso do fato 5 do
    vídeo de 12/12). **Fase 5 (X2, 12/12/2026, ADR 0002):** decisão do

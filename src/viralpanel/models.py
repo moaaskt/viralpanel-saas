@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -229,6 +230,17 @@ class Asset(Base):
 
 class Publication(Base):
     __tablename__ = "publications"
+
+    # E5: índice composto do filtro de slots (migration 011) — precisa
+    # existir no modelo, senão o teste de drift acusa a migration.
+    __table_args__ = (
+        Index(
+            "ix_publications_platform_status_scheduled_for",
+            "platform",
+            "status",
+            "scheduled_for",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"), index=True)
