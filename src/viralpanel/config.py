@@ -1,9 +1,16 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: Senha padrão do banco que NUNCA pode subir em produção (S4).
+DEFAULT_DB_PASSWORD = "viralpass"
+#: Segredo de autenticação padrão — só vale em desenvolvimento (S4).
+DEFAULT_AUTH_SECRET_KEY = "dev-only-change-me-in-production"
 
 
 class Settings(BaseSettings):
+    env: str = "development"
     database_url: str = "postgresql+psycopg2://viraluser:viralpass@127.0.0.1:5432/viralpanel"
     redis_url: str = "redis://127.0.0.1:6379/0"
     celery_broker_url: str = "redis://127.0.0.1:6379/0"
@@ -11,6 +18,19 @@ class Settings(BaseSettings):
     storage_dir: str = "./storage"
     timezone: str = "America/Sao_Paulo"
     log_level: str = "INFO"
+    # CORS (S3): lista explícita de origens, separadas por vírgula.
+    # Nunca "*" com credentials — a app recusa subir nessa combinação.
+    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
+    # Autenticação (S1): segredo HMAC dos JWTs de sessão.
+    auth_secret_key: str = DEFAULT_AUTH_SECRET_KEY
+    auth_token_ttl_hours: int = 12
+    # Criptografia de tokens por canal (M2): chave Fernet (base64 urlsafe).
+    # Em produção é obrigatória; em dev, uma chave efêmera é gerada.
+    token_encryption_key: str | None = None
+    # Bootstrap do primeiro dono (M3/S1): cria o usuário owner na subida
+    # quando as duas variáveis estão definidas. Sem elas, nada é criado.
+    admin_email: str | None = None
+    admin_password: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash"
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
@@ -47,6 +67,41 @@ class Settings(BaseSettings):
     youtube_refresh_token: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Origens CORS explícitas (S3); lista vazia = só mesmo site."""
+        return [o.strip() for o in (self.cors_origins or "").split(",") if o.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.env.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def _fail_closed_in_production(self) -> "Settings":
+        """S4: em produção, recusar subir com credenciais padrão.
+
+        Cobre a senha padrão do banco, o segredo de sessão padrão e a
+        ausência da chave de criptografia dos tokens por canal (M2).
+        Em desenvolvimento nada muda.
+        """
+        if not self.is_production:
+            return self
+        if DEFAULT_DB_PASSWORD in (self.database_url or ""):
+            raise ValueError(
+                "ENV=production com a senha padrão do banco (viralpass): "
+                "defina DATABASE_URL com uma senha forte."
+            )
+        if self.auth_secret_key == DEFAULT_AUTH_SECRET_KEY:
+            raise ValueError(
+                "ENV=production com AUTH_SECRET_KEY padrão: defina um segredo forte."
+            )
+        if not self.token_encryption_key:
+            raise ValueError(
+                "ENV=production sem TOKEN_ENCRYPTION_KEY: defina a chave Fernet "
+                "para criptografar os tokens por canal."
+            )
+        return self
 
 
 @lru_cache
