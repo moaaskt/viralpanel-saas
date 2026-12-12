@@ -103,6 +103,13 @@ def load_default_zunto_profile() -> ChannelProfile:
     return ChannelProfile.load(cfg_path, prompt_path)
 
 
+def load_niche_profile(niche_id: str) -> ChannelProfile:
+    """Carrega o perfil de canal de um nicho do SaaS (só tema, tom e cor mudam)."""
+    from viralpanel.niches import get_niche
+
+    return ChannelProfile.from_niche(get_niche(niche_id))
+
+
 def _strip_affixes(
     narration: str, hook: str, loop_line: str, audience_question: str | None = None
 ) -> str:
@@ -371,9 +378,17 @@ class ZuntoGroqScriptWriter(GroqScriptWriter):
         return _map_to_generated(self.profile, data, verification)
 
 
-def create_zunto_script_writer(profile: ChannelProfile | None = None) -> ScriptWriter:
-    """Cadeia de fallback com o perfil Zunto (Gemini -> Gemini Lite -> Groq)."""
+def create_zunto_script_writer(
+    profile: ChannelProfile | None = None, niche: str | None = None
+) -> ScriptWriter:
+    """Cadeia de fallback com o perfil Zunto (Gemini -> Gemini Lite -> Groq).
+
+    Com ``niche`` (id de um nicho do SaaS), o perfil usado é o do nicho:
+    só tema, tom da voz e cor da legenda mudam em relação ao Zunto.
+    """
     settings = get_settings()
+    if profile is None and niche is not None:
+        profile = load_niche_profile(niche)
     profile = profile or load_default_zunto_profile()
     writers: list[ScriptWriter] = []
 

@@ -7,6 +7,28 @@ import sys
 from viralpanel.studio.inspection import InspectionRunner
 
 
+def _list_niches_safe() -> list:
+    """Ids dos nichos do SaaS para o --help/choices do CLI; [] se o YAML faltar."""
+    try:
+        from viralpanel.niches import list_niches
+
+        return list_niches()
+    except Exception:
+        return []
+
+
+def _cmd_list_niches(args: argparse.Namespace) -> int:
+    from viralpanel.niches import list_niches
+
+    for niche in list_niches():
+        print(
+            f"- {niche.id} ({niche.display_name}): "
+            f"tema={', '.join(niche.tema.topicos)}; "
+            f"tom={niche.tom_da_voz}; cor_da_legenda={niche.cor_da_legenda}"
+        )
+    return 0
+
+
 def _cmd_calibrate_audio(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     runs = int(args.runs)
@@ -71,6 +93,8 @@ def _cmd_run_pipeline(args: argparse.Namespace) -> int:
     kwargs: dict = {"stop_after": args.stop_after}
     if getattr(args, "run_date", None):
         kwargs["run_date"] = args.run_date
+    if getattr(args, "niche", None):
+        kwargs["niche"] = args.niche
 
     result = trigger_daily_pipeline(**kwargs)
     print(f"Pipeline execution finished: {result}")
@@ -248,6 +272,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Data/chave de execução opcional (formato YYYY-MM-DD ou identificador de run).",
     )
+    run_parser.add_argument(
+        "--niche",
+        default=None,
+        choices=[n.id for n in _list_niches_safe()],
+        help="Nicho do SaaS para esta run (config/niches.yaml). Sem ele, usa o Zunto (curiosidades).",
+    )
     run_parser.set_defaults(func=_cmd_run_pipeline)
 
     poll_parser = subparsers.add_parser(
@@ -278,6 +308,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Limite opcional de ciclos de polling antes de encerrar.",
     )
     poll_parser.set_defaults(func=_cmd_telegram_poll)
+
+    niches_parser = subparsers.add_parser(
+        "niches",
+        help="Lista os nichos do SaaS (config/niches.yaml) com tema, tom da voz e cor da legenda.",
+    )
+    niches_parser.set_defaults(func=_cmd_list_niches)
 
     return parser
 

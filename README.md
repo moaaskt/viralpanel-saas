@@ -1,4 +1,12 @@
-# ViralPanel — subida local
+# ViralPanel SaaS — subida local
+
+> **Fork SaaS do ViralPanel** (projeto novo, repo `moaaskt/viralpanel-saas`): o
+> ViralPanel original fica intacto. Aqui cada nicho (curiosidades, natureza,
+> animais, finanças, motivação, tecnologia, IA, programação, memes) altera só
+> **tema, tom da voz e cor da legenda** — ver `config/niches.yaml` e
+> `src/viralpanel/niches.py`. Na esteira, escolha o nicho com
+> `run-pipeline --niche <id>` (ou `niches` para listar). O pacote Python
+> interno continua `viralpanel` para não quebrar os imports.
 
 > ⚠️ **O comando `uvicorn viralpanel.main:app` está errado**: `src/viralpanel/main.py`
 > NÃO existe neste projeto. O módulo correto da API é `viralpanel.api.app:app`

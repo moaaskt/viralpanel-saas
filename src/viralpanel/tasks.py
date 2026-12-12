@@ -152,6 +152,7 @@ def _resolve_publish_schedule(
 def build_default_services(
     mock: bool | None = None,
     stop_after: str | None = None,
+    niche: str | None = None,
 ) -> tuple[
     DiscoveryService,
     ScriptingService,
@@ -165,14 +166,22 @@ def build_default_services(
     settings = get_settings()
     effective_mock = settings.pipeline_mock_mode if mock is None else mock
 
+    # Nicho do SaaS (só tema, tom da voz e cor da legenda mudam vs o Zunto).
+    niche_obj = None
+    if niche is not None:
+        from viralpanel.niches import get_niche
+
+        niche_obj = get_niche(niche)
+
     if effective_mock:
-        discovery = DiscoveryService(scraper=MockDiscoveryScraper())
+        discovery = DiscoveryService(scraper=MockDiscoveryScraper(), niche=niche_obj)
         scripting = ScriptingService(MockMediaDownloader(), MockTranscriber(), MockGeminiScriptWriter())
         studio = StudioService(
             voice_synthesizer=MockVoiceSynthesizer(),
             avatar_animator=MockAvatarAnimator(),
             layout=_resolve_studio_layout(),
             layout_fallback=_resolve_studio_layout_fallback(),
+            highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
         )
         if stop_after == "production":
             return (discovery, scripting, studio, None, None)
@@ -197,17 +206,18 @@ def build_default_services(
             publishing,
         )
 
-    discovery = DiscoveryService(scraper=TikTokDiscoveryScraper(use_fallback=False))
+    discovery = DiscoveryService(scraper=TikTokDiscoveryScraper(use_fallback=False), niche=niche_obj)
     scripting = ScriptingService(
         MediaDownloader(),
         WhisperTranscriber(model_size=settings.whisper_model),
-        create_zunto_script_writer(),
+        create_zunto_script_writer(niche=niche),
     )
     studio = StudioService(
         voice_synthesizer=FallbackVoiceSynthesizer(),
         avatar_animator=AudioReactiveAvatarAnimator(),
         layout=_resolve_studio_layout(),
         layout_fallback=_resolve_studio_layout_fallback(),
+        highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
     )
     if stop_after == "production":
         return (discovery, scripting, studio, None, None)
@@ -464,12 +474,17 @@ def trigger_daily_pipeline(
     stop_after: str | None = None,
     existing_run_id: str | None = None,
     force: bool = False,
+    niche: str | None = None,
 ):
     """Executa a esteira diária (ou retoma/retenta uma run existente).
 
     ``force=True`` ignora a trava de duplicata diária: só o retry
     explícito do operador usa (ver ``observability/retry.py``). O Beat
     e o disparo manual continuam com a trava.
+
+    ``niche`` é o id de um nicho do SaaS (config/niches.yaml): a esteira
+    garimpa, roteiriza e legenda com tema, tom da voz e cor da legenda
+    daquele nicho. Sem nicho, usa o Zunto (curiosidades).
     """
     if stop_after is not None and stop_after != "production":
         raise ValueError(f"Unsupported stop_after stage: {stop_after}")
@@ -477,6 +492,8 @@ def trigger_daily_pipeline(
     run_date = run_date or date.today().isoformat()
     locker = locker or IdempotencyManager()
     key = f"daily:{run_date}"
+    if niche is not None:
+        key = f"daily:{run_date}:{niche}"
     lock_acquired = False
     if not force:
         lock_acquired = locker.acquire_lock(key, ttl_seconds=6 * 3600)
@@ -490,7 +507,7 @@ def trigger_daily_pipeline(
             default_studio,
             default_supervision,
             default_publishing,
-        ) = build_default_services(stop_after=stop_after)
+        ) = build_default_services(stop_after=stop_after, niche=niche)
         scripting_service = scripting_service or default_scripting
         studio_service = studio_service or default_studio
         supervision_service = supervision_service or default_supervision
@@ -525,6 +542,8 @@ def trigger_daily_pipeline(
             db.commit()
         else:
             init_meta = {"run_date": run_date, HEARTBEAT_KEY: datetime.now(timezone.utc).isoformat()}
+            if niche is not None:
+                init_meta["niche"] = niche
             if stop_after is not None:
                 init_meta["stop_after"] = stop_after
             if req_id:

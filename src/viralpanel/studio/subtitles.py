@@ -718,6 +718,9 @@ class SubtitleJobConfig:
     resolved_font: ResolvedFont | None = None
     timing_mode: str = "proportional_character_estimate"
     word_timestamps: list[dict] | None = None
+    # Cor de destaque da legenda (palavra-chave). Padrão v8 do Zunto: #FFD400.
+    # No SaaS, vem do nicho escolhido (config/niches.yaml, cor_da_legenda).
+    highlight_color: str = "#FFD400"
 
     def __post_init__(self) -> None:
         if self.resolved_font is not None:
@@ -742,11 +745,12 @@ def build_ass_header(config: SubtitleJobConfig | None = None) -> str:
     font_name = resolved.font_name
 
     # PADRÃO v8 DA ABELHA (11/12): texto base BRANCO #FFFFFF,
-    # palavra de destaque em AMARELO #FFD400, caixa preta #000000 SÓLIDA
+    # palavra de destaque na cor do nicho (#FFD400 no Zunto), caixa preta #000000 SÓLIDA
     # (sem transparência), sem sombra e sem contorno extra, alinhada à esquerda.
     primary_color = hex_to_ass_color(ZuntoPalette.PURE_WHITE)           # &H00FFFFFF&
     box_color = hex_to_ass_color(ZuntoPalette.PURE_BLACK, alpha_hex=_SUBTITLE_BOX_ALPHA_HEX)  # &H00000000&
-    secondary_color = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)      # &H0000D4FF&
+    highlight_hex = config.highlight_color if config else ZuntoPalette.MASTER_YELLOW
+    secondary_color = hex_to_ass_color(highlight_hex)      # cor de destaque do nicho
 
     style_line = (
         f"Style: Default,{font_name},{font_size},"
@@ -916,13 +920,13 @@ def select_highlight_word(words: list[str]) -> str | None:
     return max(valid, key=len) if valid else None
 
 
-def format_ass_dialogue_line(cue: SubtitleCue) -> str:
-    """Formata a linha Dialogue com escape blindado, tratamento seguro de \\N e destaque amarelo sobre base branca com fechamento explícito."""
+def format_ass_dialogue_line(cue: SubtitleCue, highlight_color: str | None = None) -> str:
+    """Formata a linha Dialogue com escape blindado, tratamento seguro de \\N e destaque na cor do nicho sobre base branca com fechamento explícito."""
     sanitized = sanitize_ass_text(cue.text)
     start_str = _format_ass_timestamp(cue.start)
     end_str = _format_ass_timestamp(cue.end)
 
-    yellow_ass = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)  # &H0000D4FF&
+    yellow_ass = hex_to_ass_color(highlight_color or ZuntoPalette.MASTER_YELLOW)
     white_ass = hex_to_ass_color(ZuntoPalette.PURE_WHITE)      # &H00FFFFFF&
 
     # Trata \\N como separador de palavras antes de select_highlight_word para evitar aglutinação
@@ -1178,13 +1182,24 @@ def build_cues_from_script(
     )
 
 
-def write_ass_subtitles(cues: list[SubtitleCue], output_path: Path) -> Path:
+def write_ass_subtitles(
+    cues: list[SubtitleCue], output_path: Path, highlight_color: str | None = None
+) -> Path:
     """Grava arquivo ASS v4+ estruturado segundo o branding ZUNTO!."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    header = build_ass_header()
+    header = build_ass_header(
+        SubtitleJobConfig(
+            script_text="",
+            total_duration=0.0,
+            output_path=output_path,
+            highlight_color=highlight_color or ZuntoPalette.MASTER_YELLOW,
+        )
+        if highlight_color
+        else None
+    )
     lines = [header.rstrip()]
     for cue in cues:
-        lines.append(format_ass_dialogue_line(cue))
+        lines.append(format_ass_dialogue_line(cue, highlight_color=highlight_color))
     output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return output_path
 
@@ -1219,7 +1234,7 @@ def generate_subtitles(config: SubtitleJobConfig) -> Path:
             font_size=config.font_size,
             measurer=measurer,
         )
-        yellow_ass = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)
+        yellow_ass = hex_to_ass_color(config.highlight_color)
         white_ass = hex_to_ass_color(ZuntoPalette.PURE_WHITE)
 
         word_offset = 0
@@ -1270,7 +1285,9 @@ def generate_subtitles(config: SubtitleJobConfig) -> Path:
                     "font_size_override": (eff_fs if eff_fs != config.font_size else None),
                 }
             )
-            lines.append(format_ass_dialogue_line(fitted_cue))
+            lines.append(
+                format_ass_dialogue_line(fitted_cue, highlight_color=config.highlight_color)
+            )
 
     config.output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return config.output_path

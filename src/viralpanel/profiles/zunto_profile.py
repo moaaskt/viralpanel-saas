@@ -15,6 +15,8 @@ from pathlib import Path
 
 import yaml
 
+from viralpanel.niches import Niche
+
 
 class ScriptValidationError(ValueError):
     pass
@@ -29,6 +31,32 @@ class ChannelProfile:
     def load(cls, cfg_path: str | Path, prompt_path: str | Path) -> "ChannelProfile":
         cfg = yaml.safe_load(Path(cfg_path).read_text(encoding="utf-8"))
         return cls(cfg, Path(prompt_path).read_text(encoding="utf-8"))
+
+    @classmethod
+    def from_niche(cls, niche: Niche, repo_root: str | Path | None = None) -> "ChannelProfile":
+        """Perfil de canal a partir de um nicho do SaaS.
+
+        Copia o perfil Zunto (a referência que funciona) e altera SÓ o que
+        o nicho manda: tema (garimpagem), tom da voz (roteiro) e cor da
+        legenda. Todo o resto — avatar, layout, fonte, grade, aprovação —
+        continua igual ao Zunto.
+        """
+        import copy
+
+        root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[3]
+        base = cls.load(
+            root / "config" / "channels" / "zunto.yaml",
+            root / "src" / "viralpanel" / "prompts" / "zunto_scriptwriter.md",
+        )
+        cfg = copy.deepcopy(base.cfg)
+        cfg["brand"]["tone"] = niche.tom_da_voz or cfg["brand"]["tone"]
+        cfg["brand"]["colors"]["primary"] = niche.cor_da_legenda
+        if niche.tema.topicos:
+            cfg["discovery"]["niches"] = list(niche.tema.topicos)
+            cfg["discovery"]["topic_rotation"] = list(niche.tema.topicos)
+        if niche.tema.hashtags:
+            cfg["discovery"]["hashtags"] = list(niche.tema.hashtags)
+        return cls(cfg, base.prompt_template)
 
     # ---------- Scriptwriter ----------
     def pick_topic(self, recent_topics: list[str], day: date | None = None) -> str:

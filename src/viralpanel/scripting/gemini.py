@@ -25,6 +25,29 @@ PERSONA = (
     "de referência tenha sido gravado por uma mulher."
 )
 
+def persona_for_niche(niche) -> str:
+    """Persona do roteirista para um nicho do SaaS.
+
+    Parte da persona do Zunto e troca SÓ o nicho e o tom da voz, como o
+    Moacir decidiu: tema, tom da voz e cor da legenda são os únicos campos
+    personalizáveis por nicho. Sem nicho, devolve a PERSONA original.
+    """
+    if niche is None:
+        return PERSONA
+    tema = ", ".join(niche.tema.topicos) if niche.tema.topicos else "curiosidades"
+    return (
+        "Você é o roteirista editorial de vídeos curtos verticais (9:16 para TikTok, Reels e Shorts) "
+        f"no nicho de {tema}. "
+        f"Voz e postura: tom {niche.tom_da_voz}. "
+        "Filosofia editorial: revelar algo que o público não sabia, com suspense e "
+        "descoberta fascinante, sem impor frases de encerramento forçadas ou chavões artificiais. "
+        "Cadência e fala: Escreva frases com pontuação limpa e cadência rítmica natural ideal para síntese de voz (TTS). "
+        "IMPORTANTE: Sempre escreva na primeira ou segunda pessoa com concordância masculina ou neutra "
+        "(exemplo: 'surpreendido', 'preparado', 'conectado'). Nunca assuma gênero feminino, mesmo que o vídeo original "
+        "de referência tenha sido gravado por uma mulher."
+    )
+
+
 PROMPT_TEMPLATE = """{persona}
 
 Analise criticamente o vídeo viral de referência abaixo (transcrição do áudio com timestamps e contexto do vídeo original).
@@ -143,6 +166,7 @@ class GeminiScriptWriter(ScriptWriter):
         model: str | None = None,
         timeout: int = 45,
         max_retries: int = 3,
+        niche=None,
     ):
         settings = get_settings()
         self.api_key = api_key or settings.gemini_api_key
@@ -153,6 +177,8 @@ class GeminiScriptWriter(ScriptWriter):
         self.model = model or settings.gemini_model or "gemini-3.5-flash"
         self.timeout = timeout
         self.max_retries = max_retries
+        self.niche = niche
+        self.persona = persona_for_niche(niche)
 
     def build_prompt(self, transcription: TranscriptionResult, fallback_context: str = "") -> str:
         transcript_text = transcription.to_timestamped_text().strip()
@@ -164,7 +190,7 @@ class GeminiScriptWriter(ScriptWriter):
             context_block = f"Contexto do Vídeo (Título/Descrição Original):\n{fallback_context}\n"
 
         return PROMPT_TEMPLATE.format(
-            persona=PERSONA,
+            persona=self.persona,
             context_block=context_block,
             transcript=transcript_text,
         )

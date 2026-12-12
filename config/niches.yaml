@@ -1,0 +1,119 @@
+# Nichos do ViralPanel SaaS
+#
+# Cada nicho altera SÓ 3 coisas (decisão do Moacir, 11/12/2026):
+#   tema         — o que a garimpagem busca (tópicos, hashtags, buscas)
+#   tom_da_voz   — o tom da narração/roteiro daquele nicho
+#   cor_da_legenda — a cor de destaque da legenda (palavra-chave), em hexadecimal
+#
+# Tudo o resto (avatar, layout, fonte, tamanho da legenda, grade, voz base)
+# continua igual ao padrão v8 do Zunto, que é o fallback quando um nicho
+# não define um campo. O nicho "curiosidades" É o Zunto (perfil nº 1):
+# tema, tom e cor dele reproduzem exatamente o que já funciona hoje.
+nichos:
+  - id: curiosidades
+    display_name: "Curiosidades"
+    tema:
+      topicos: [curiosidades, ciencia, misterios, descobertas, fatos]
+      hashtags: ["#curiosidades", "#vocesabia", "#fatosbizarros"]
+      buscas:
+        - "curiosidades que você não sabia"
+        - "descobertas científicas misteriosas"
+        - "fatos chocantes de ciência e tecnologia"
+    tom_da_voz: "rápido, surpreso, divertido, conversa em português do Brasil, sem enrolação"
+    cor_da_legenda: "#FFD400"
+
+  - id: natureza
+    display_name: "Natureza"
+    tema:
+      topicos: [natureza, oceanos, clima, planetas, florestas]
+      hashtags: ["#natureza", "#planeta", "#oceanos"]
+      buscas:
+        - "curiosidades da natureza"
+        - "fenômenos naturais incríveis"
+        - "vida selvagem e oceanos"
+    tom_da_voz: "calmo, contemplativo, admirado com a natureza"
+    cor_da_legenda: "#22C55E"
+
+  - id: animais
+    display_name: "Animais"
+    tema:
+      topicos: [animais, pets, vida selvagem, caes, gatos]
+      hashtags: ["#animais", "#pets", "#vidaselvagem"]
+      buscas:
+        - "curiosidades sobre animais"
+        - "fatos incríveis sobre cães e gatos"
+        - "animais da vida selvagem"
+    tom_da_voz: "carinhoso, divertido, apaixonado por animais"
+    cor_da_legenda: "#FB923C"
+
+  - id: financas
+    display_name: "Finanças"
+    tema:
+      topicos: [financas, dinheiro, investimentos, economia]
+      hashtags: ["#financas", "#dinheiro", "#investimentos"]
+      buscas:
+        - "curiosidades sobre dinheiro e finanças"
+        - "fatos sobre investimentos para iniciantes"
+        - "economia explicada de forma simples"
+    tom_da_voz: "direto, sério, didático, sem enrolação"
+    cor_da_legenda: "#059669"
+
+  - id: motivacao
+    display_name: "Motivação"
+    tema:
+      topicos: [motivacao, disciplina, habitos, sucesso]
+      hashtags: ["#motivacao", "#disciplina", "#habitos"]
+      buscas:
+        - "frases e histórias de motivação"
+        - "disciplina e hábitos de sucesso"
+        - "superação e motivação diária"
+    tom_da_voz: "inspirador, firme, encorajador"
+    cor_da_legenda: "#F59E0B"
+
+  - id: tecnologia
+    display_name: "Tecnologia"
+    tema:
+      topicos: [tecnologia, gadgets, inovacao, internet]
+      hashtags: ["#tecnologia", "#gadgets", "#inovacao"]
+      buscas:
+        - "curiosidades de tecnologia"
+        - "gadgets e inovações incríveis"
+        - "o futuro da tecnologia"
+    tom_da_voz: "curioso, moderno, empolgado com inovação"
+    cor_da_legenda: "#3B82F6"
+
+  - id: inteligencia-artificial
+    display_name: "Inteligência Artificial"
+    tema:
+      topicos: [inteligencia artificial, ia, robos, futuro]
+      hashtags: ["#inteligenciaartificial", "#ia", "#robos"]
+      buscas:
+        - "curiosidades sobre inteligência artificial"
+        - "robôs e o futuro da IA"
+        - "o que a IA já consegue fazer"
+    tom_da_voz: "futurista, curioso, empolgado com o futuro"
+    cor_da_legenda: "#8B5CF6"
+
+  - id: programacao
+    display_name: "Programação"
+    tema:
+      topicos: [programacao, codigo, desenvolvimento, dev]
+      hashtags: ["#programacao", "#codigo", "#dev"]
+      buscas:
+        - "curiosidades sobre programação"
+        - "fatos sobre programadores e código"
+        - "tecnologia e desenvolvimento de software"
+    tom_da_voz: "técnico, direto, leve, com humor de dev"
+    cor_da_legenda: "#84CC16"
+
+  - id: memes
+    display_name: "Memes"
+    tema:
+      topicos: [memes, humor, viral, comedia]
+      hashtags: ["#memes", "#humor", "#viral"]
+      buscas:
+        - "memes virais engraçados"
+        - "vídeos engraçados virais"
+        - "humor e memes da internet"
+    tom_da_voz: "zueiro, rápido, engraçado, sem filtro"
+    cor_da_legenda: "#EC4899"

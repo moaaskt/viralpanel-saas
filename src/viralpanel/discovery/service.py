@@ -89,8 +89,23 @@ class DiscoveryService:
         self,
         scraper: BaseScraper | None = None,
         scoring_config: ScoringConfig | None = None,
+        niche: "Niche | str | None" = None,
     ):
+        from viralpanel.niches import get_niche
+
+        self.niche = get_niche(niche) if isinstance(niche, str) else niche
         self.scoring_config = scoring_config or load_scoring_config()
+        if self.niche is not None:
+            # Garimpagem do nicho escolhido: hashtags e buscas do nicho
+            # substituem as globais; o resto do scoring não muda.
+            cfg = self.scoring_config.model_copy(deep=True)
+            if self.niche.tema.hashtags:
+                cfg.discovery.hashtags = [
+                    h.lstrip("#") for h in self.niche.tema.hashtags
+                ]
+            if self.niche.tema.buscas:
+                cfg.discovery.search_queries = list(self.niche.tema.buscas)
+            self.scoring_config = cfg
         self.scraper = scraper or TikTokDiscoveryScraper()
 
     def collect_and_rank(

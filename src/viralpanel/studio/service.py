@@ -35,6 +35,7 @@ class StudioService:
         composition: ReactionCompositionSpec | None = None,
         layout: str = "reaction",
         layout_fallback: str | None = None,
+        highlight_color: str | None = None,
     ):
         if layout not in ("reaction", "full_avatar"):
             raise ValueError(f"Layout de renderização desconhecido: {layout!r}")
@@ -48,6 +49,8 @@ class StudioService:
         self.composition = composition or ReactionCompositionSpec()
         self.layout = layout
         self.layout_fallback = layout_fallback
+        # Cor de destaque da legenda do nicho (#FFD400 no Zunto, padrão v8).
+        self.highlight_color = highlight_color or "#FFD400"
 
     def _find_source_video(self, run_id: str) -> Path | None:
         """Vídeo-fonte real do run, se existir com stream de vídeo; None caso contrário."""
@@ -143,6 +146,7 @@ class StudioService:
                 margin_v=SafeZones9x16.SUBTITLE_MARGIN_V,
                 timing_mode="word_timestamp_aligned" if word_timestamps else "proportional_character_estimate",
                 word_timestamps=word_timestamps,
+                highlight_color=self.highlight_color,
             )
             generate_subtitles(job_config)
 
