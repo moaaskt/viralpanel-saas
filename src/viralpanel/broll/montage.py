@@ -6,10 +6,17 @@ Os segmentos são concatenados com cortes secos e o resultado vira o
 ``source.mp4`` real que o layout ``reaction`` já espera (com o mascote em
 PIP por cima, no renderer existente).
 
-Cena sem resolução (banco, IA e foto falharam): reutiliza o clipe da cena
-resolvida mais próxima, com outro ponto de início, para o vídeo nunca
-ficar com buraco — e o validador (``broll/validator.py``) ainda exige
-pelo menos 6 clipes distintos no vídeo final.
+Cena sem resolução (banco, IA e foto falharam): reutiliza o clipe
+resolvido MAIS RELEVANTE para a query da cena (não o mais próximo no
+tempo), com outro ponto de início, para o vídeo nunca ficar com buraco
+— e o validador (``broll/validator.py``) ainda exige pelo menos 6 clipes
+distintos no vídeo final e relevância mínima por cena.
+
+Movimento (padrão 12/12): cada cena usa o movimento planejado para ela
+(``Scene.movement`` — o planejador alterna zoom-in, zoom-out e pans); o
+zoom é forte o bastante para ser visível no celular (~25–30% por cena) e
+clipes de vídeo ganham movimento (crop animado), porque o clipe-fonte
+pode ser estático.
 """
 from __future__ import annotations
 
@@ -18,8 +25,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from viralpanel.broll.kenburns import photo_to_video
+from viralpanel.broll.kenburns import photo_to_video, video_motion_filter
 from viralpanel.broll.planner import ScenePlan
+from viralpanel.broll.providers.wikimedia import title_match_score
 from viralpanel.broll.service import ResolvedScene
 from viralpanel.storage import StorageManager
 from viralpanel.studio.voice import probe_duration
@@ -35,10 +43,17 @@ class MontageError(RuntimeError):
     """Montagem impossível (ex.: nenhuma cena resolvida)."""
 
 
-def _segment_filter() -> str:
+def _segment_filter(movement: str = "slow_zoom_in", duration: float = 0.0) -> str:
+    """Enquadramento 1080x1920 do clipe de vídeo, COM movimento.
+
+    O clipe é escalado para 1,3x (1404x2496) e o crop animado de
+    ``video_motion_filter`` varia a janela ao longo da cena — um clipe
+    estático não vira um slide no meio do vídeo.
+    """
     return (
-        f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,"
-        f"crop={TARGET_WIDTH}:{TARGET_HEIGHT},"
+        "scale=1404:2496:force_original_aspect_ratio=increase,"
+        "crop=1404:2496,"
+        f"{video_motion_filter(movement, duration, TARGET_FPS)},"
         f"fps={TARGET_FPS},setsar=1,format=yuv420p"
     )
 
@@ -49,11 +64,13 @@ def build_video_segment(
     scene_duration: float,
     start_offset: float,
     output_path: Path,
+    movement: str = "slow_zoom_in",
 ) -> Path:
     """Corta um clipe de vídeo para a duração da cena, em 1080x1920/24fps.
 
     O clipe é lido em loop (``-stream_loop``) a partir de ``start_offset``
-    para nunca faltar duração. Sem áudio: o source.mp4 alimenta só o palco
+    para nunca faltar duração, e ganha o movimento da cena (zoom/pan) para
+    nunca ficar parado. Sem áudio: o source.mp4 alimenta só o palco
     visual; a narração vem do TTS no renderer.
     """
     output_path = Path(output_path)
@@ -66,7 +83,7 @@ def build_video_segment(
             "-ss", str(max(0.0, start_offset)),
             "-stream_loop", "-1",
             "-i", str(clip_path),
-            "-vf", _segment_filter(),
+            "-vf", _segment_filter(movement, scene_duration),
             "-t", str(scene_duration),
             "-r", str(TARGET_FPS),
             "-an",
@@ -83,8 +100,18 @@ def build_video_segment(
     return output_path
 
 
-def build_segment(resolved: ResolvedScene, scene_duration: float, work_dir: Path) -> Path:
-    """Um segmento 1080x1920 da cena: vídeo cortado ou foto animada."""
+def build_segment(
+    resolved: ResolvedScene,
+    scene_duration: float,
+    work_dir: Path,
+    movement: str = "slow_zoom_in",
+) -> Path:
+    """Um segmento 1080x1920 da cena: vídeo cortado ou foto animada.
+
+    O movimento é o planejado para a cena (``Scene.movement``); antes, a
+    montagem forçava ``slow_zoom_in`` em todas as fotos e nenhum movimento
+    nos vídeos — daí o aspecto de slides do vídeo de teste.
+    """
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     seg_path = work_dir / f"seg-{resolved.scene_index:02d}.mp4"
@@ -96,7 +123,7 @@ def build_segment(resolved: ResolvedScene, scene_duration: float, work_dir: Path
             resolved.local_path,
             scene_duration,
             seg_path,
-            movement="slow_zoom_in",
+            movement=movement,
         )
     return build_video_segment(
         resolved.local_path,
@@ -104,6 +131,7 @@ def build_segment(resolved: ResolvedScene, scene_duration: float, work_dir: Path
         scene_duration,
         start_offset=_offset_for(resolved.scene_index, clip.duration, scene_duration),
         output_path=seg_path,
+        movement=movement,
     )
 
 
@@ -115,13 +143,26 @@ def _offset_for(scene_index: int, clip_duration: float, scene_duration: float) -
     return round((scene_index * 1.7) % span, 3)
 
 
-def _nearest_resolved(resolved: list[ResolvedScene], index: int) -> ResolvedScene | None:
-    """Cena resolvida mais próxima (para preencher buracos sem resolução)."""
-    ordered = sorted(
-        (r for r in resolved if r.resolved),
-        key=lambda r: abs(r.scene_index - index),
-    )
-    return ordered[0] if ordered else None
+def _best_matching_resolved(
+    resolved: list[ResolvedScene], index: int, query: str | None = None
+) -> ResolvedScene | None:
+    """Clipe resolvido mais relevante para a query da cena (desempate: o mais próximo).
+
+    Antes, o buraco era preenchido com o clipe da cena mais próxima no
+    tempo — que podia ser sobre outro assunto (ex.: reutilizar a abelha
+    numa cena sobre elefantes). Agora a relevância do título manda; sem
+    query ou sem título que case, cai no mais próximo como antes.
+    """
+    scored: list[tuple[int, int, ResolvedScene]] = []
+    for r in resolved:
+        if not r.resolved or r.clip is None:
+            continue
+        score = title_match_score(r.clip.clip_id, query) if query else 0
+        scored.append((score, -abs(r.scene_index - index), r))
+    if not scored:
+        return None
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return scored[0][2]
 
 
 def assemble_source_video(
@@ -151,12 +192,12 @@ def assemble_source_video(
             continue
         effective = entry
         if not entry.resolved:
-            donor = _nearest_resolved(resolved, entry.scene_index)
+            donor = _best_matching_resolved(resolved, entry.scene_index, scene.visual_query_en)
             assert donor is not None  # garantido pelo any() acima
             logger.warning(
-                "Cena %d sem resolução; reutilizando o clipe da cena %d "
-                "com outro ponto de início.",
-                entry.scene_index, donor.scene_index,
+                "Cena %d sem resolução; reutilizando o clipe mais relevante "
+                "para %r (cena %d) com outro ponto de início.",
+                entry.scene_index, scene.visual_query_en, donor.scene_index,
             )
             effective = ResolvedScene(
                 scene_index=entry.scene_index,
@@ -165,7 +206,7 @@ def assemble_source_video(
                 source=donor.source,
                 estimated_cost_usd=0.0,
             )
-        segment_paths.append(build_segment(effective, scene.duration, work_dir))
+        segment_paths.append(build_segment(effective, scene.duration, work_dir, movement=scene.movement))
 
     concat_file = work_dir / "concat.txt"
     concat_file.write_text(

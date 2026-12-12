@@ -13,6 +13,7 @@ from pathlib import Path
 
 from viralpanel.broll.planner import ScenePlan
 from viralpanel.broll.providers import BrollProvider, Clip, RateLimitError
+from viralpanel.broll.providers.wikimedia import title_match_score
 from viralpanel.storage import StorageManager
 
 logger = logging.getLogger(__name__)
@@ -56,26 +57,53 @@ def pick_best_clip(
     clips: list[Clip],
     scene_duration: float,
     used_ids: set[str],
+    query: str | None = None,
 ) -> Clip | None:
-    """Melhor candidato: retrato, não usado, duração >= cena, resolução.
+    """Melhor candidato: relevância do título primeiro, depois retrato/duração.
 
-    Prefere clipes pouco mais longos que a cena (o corte ajusta a duração)
-    e altura próxima de 1080. Sem candidato com duração suficiente, aceita
-    o mais longo disponível (a montagem estende com o último frame ou o
-    loop — nunca deixa a cena vazia por causa disso).
+    Antes, a escolha era só por folga de duração e altura — o ranking de
+    relevância do provedor (título x query) era descartado na hora do
+    pick. Foi assim que o vídeo de teste do memes ganhou um computador de
+    museu e uma abelha numa cena sobre elefantes: o clipe certo existia
+    na lista, mas o pick escolheu outro por ser 0,1 s mais comprido.
+
+    Ordem de desempate: (1) score título x query (Wikimedia; 0 para ids
+    opacos — Pexels/Pixabay/Omni — onde a ordem do provedor manda);
+    (2) ordem do provedor; (3) folga de duração; (4) altura perto de
+    1080. Sem candidato com duração suficiente, aceita o mais longo
+    disponível (a montagem estende com o último frame ou o loop — nunca
+    deixa a cena vazia por causa disso).
     """
-    fresh = [c for c in clips if c.clip_id not in used_ids and c.is_portrait]
-    if not fresh:
+    indexed = [
+        (i, c) for i, c in enumerate(clips)
+        if c.clip_id not in used_ids and c.is_portrait
+    ]
+    if not indexed:
         return None
-    long_enough = [c for c in fresh if c.duration >= scene_duration]
-    pool = long_enough or fresh
+    long_enough = [(i, c) for i, c in indexed if c.duration >= scene_duration]
+    pool = long_enough or indexed
 
-    def score(clip: Clip) -> tuple:
-        duration_slack = abs(clip.duration - scene_duration) if long_enough else -clip.duration
+    def score(item: tuple[int, Clip]) -> tuple:
+        index, clip = item
+        duration_slack = (
+            abs(clip.duration - scene_duration) if long_enough else -clip.duration
+        )
         height_gap = abs(clip.height - 1080)
-        return (duration_slack, height_gap)
+        return (-title_match_score(clip.clip_id, query), index, duration_slack, height_gap)
 
-    return min(pool, key=score)
+    return min(pool, key=score)[1]
+
+
+def clip_matches_scene(clip: Clip, query: str | None, provider: BrollProvider) -> bool:
+    """True quando o clipe tem relação com a query da cena.
+
+    Só é exigível quando o id do provedor é um título (Wikimedia):
+    pelo menos uma palavra da query no título. Provedores de id opaco
+    (Pexels/Pixabay/Omni) sempre passam — a busca deles já é por query.
+    """
+    if not getattr(provider, "ids_are_titles", False):
+        return True
+    return title_match_score(clip.clip_id, query) >= 1
 
 
 class BrollService:
@@ -173,8 +201,24 @@ class BrollService:
                 logger.warning("Busca no %s falhou na cena %d: %s", provider.name, scene.index, exc)
                 continue
             for _ in range(MAX_CANDIDATES_PER_PROVIDER):
-                clip = pick_best_clip(candidates, scene.duration, used_ids)
+                clip = pick_best_clip(
+                    candidates, scene.duration, used_ids,
+                    query=scene.visual_query_en,
+                )
                 if clip is None:
+                    break
+                if not clip_matches_scene(clip, scene.visual_query_en, provider):
+                    # O melhor candidato não tem relação com a cena (título
+                    # sem nenhuma palavra da query): não usar. Tenta o
+                    # próximo provedor em vez de publicar um visual
+                    # incoerente — foi assim que o computador de museu e a
+                    # abelha pararam no vídeo do memes.
+                    logger.warning(
+                        "Clipe %s (%s) sem relação com %r na cena %d; "
+                        "tentando o próximo provedor.",
+                        clip.clip_id, provider.name,
+                        scene.visual_query_en, scene.index,
+                    )
                     break
                 used_ids.add(clip.clip_id)
                 local_path = dest / f"scene-{scene.index:02d}-{provider.name}-{clip.clip_id}.mp4"
@@ -225,6 +269,8 @@ class BrollService:
                 key = f"{provider.name}:{photo.clip_id}"
                 if key in used_ids:
                     continue
+                if not clip_matches_scene(photo, scene.visual_query_en, provider):
+                    continue  # foto sem relação com a cena; tenta a próxima
                 used_ids.add(key)
                 suffix = Path(photo.file_url.split("?")[0]).suffix or ".jpg"
                 local_path = dest / f"scene-{scene.index:02d}-{provider.name}-{photo.clip_id}{suffix}"

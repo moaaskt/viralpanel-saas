@@ -4,6 +4,14 @@ Uma cena sem clipe de vídeo (banco e IA falharam) vira uma foto de banco
 com zoom e deslocamento suave em FFmpeg (``zoompan``). O vídeo final nunca
 tem plano parado: cada foto vira um clipe animado de 1080x1920 com a
 duração da cena.
+
+Padrão 12/12 (correção do vídeo de teste do memes): o zoom antigo
+(+0,0015/frame, ~10% em 3 s) era quase imperceptível no celular — o vídeo
+parecia uma sequência de slides. O zoom agora é ~4x mais forte (~25–30%
+por cena) e os movimentos do plano são respeitados (antes, a montagem
+forçava ``slow_zoom_in`` em todas as cenas). Clipes de vídeo também
+ganham movimento (crop animado por frame), porque o clipe-fonte pode ser
+estático (ex.: satélite do lago Urmia, que sozinho não tinha movimento).
 """
 from __future__ import annotations
 
@@ -20,29 +28,78 @@ TARGET_WIDTH = 1080
 TARGET_HEIGHT = 1920
 FPS = 24
 
+# Zoom por frame do zoompan de foto: 0,004/frame dá ~29% de zoom numa cena
+# de 3 s (72 frames) — visível no celular sem enjoar. O teto 1,35 é a
+# janela mínima de crop (800x1422) antes de perder nitidez.
+ZOOM_RATE_PER_FRAME = 0.004
+ZOOM_MAX = 1.35
+PAN_ZOOM = 1.3
+
+# Janela de crop do movimento em clipe de vídeo (escala 1,3x do quadro):
+# zoom varia a janela entre 1404x2496 e 1080x1920; pan usa janela fixa 1,2x.
+VIDEO_SCALE_W = 1404
+VIDEO_SCALE_H = 2496
+VIDEO_PAN_W = 1296
+VIDEO_PAN_H = 2304
+
 
 def _zoompan_filter(movement: str, duration: float, fps: int = FPS) -> str:
     """Expressão zoompan por movimento; ``d`` cobre todos os frames da cena."""
     total_frames = max(1, int(math.ceil(duration * fps)))
     if movement == "slow_zoom_out":
-        zoom = "if(eq(on,0),1.25,max(zoom-0.0015,1.0))"
+        zoom = f"if(eq(on,0),{ZOOM_MAX},max(zoom-{ZOOM_RATE_PER_FRAME},1.0))"
         x = "iw/2-(iw/zoom/2)"
         y = "ih/2-(ih/zoom/2)"
     elif movement == "slow_pan_left":
-        zoom = "1.2"
+        zoom = f"{PAN_ZOOM}"
         x = f"(iw-iw/zoom)*max(0,1-on/{total_frames})"
         y = "ih/2-(ih/zoom/2)"
     elif movement == "slow_pan_right":
-        zoom = "1.2"
+        zoom = f"{PAN_ZOOM}"
         x = f"(iw-iw/zoom)*on/{total_frames}"
         y = "ih/2-(ih/zoom/2)"
     else:  # slow_zoom_in (padrão)
-        zoom = "min(zoom+0.0015,1.25)"
+        zoom = f"min(zoom+{ZOOM_RATE_PER_FRAME},{ZOOM_MAX})"
         x = "iw/2-(iw/zoom/2)"
         y = "ih/2-(ih/zoom/2)"
     return (
         f"zoompan=z='{zoom}':x='{x}':y='{y}':d={total_frames}:"
         f"s={TARGET_WIDTH}x{TARGET_HEIGHT}:fps={fps}"
+    )
+
+
+def video_motion_filter(movement: str, duration: float, fps: int = FPS) -> str:
+    """Filtro de movimento para clipes de vídeo (crop animado + scale).
+
+    O clipe já vem escalado para 1404x2496 (1,3x); o crop animado usa o
+    número do frame (``n``) para variar a janela, e o ``scale`` final
+    normaliza para 1080x1920. Garante movimento mesmo quando o clipe-fonte
+    é estático — sem isso, um vídeo parado vira um slide no meio do vídeo.
+    """
+    total_frames = max(1, int(math.ceil(duration * fps)))
+    if movement == "slow_zoom_out":
+        w = f"1080+324*n/{total_frames}"
+        h = f"1920+576*n/{total_frames}"
+        x = "(iw-ow)/2"
+        y = "(ih-oh)/2"
+    elif movement == "slow_pan_left":
+        w = f"{VIDEO_PAN_W}"
+        h = f"{VIDEO_PAN_H}"
+        x = f"(iw-ow)*(1-n/{total_frames})"
+        y = "(ih-oh)/2"
+    elif movement == "slow_pan_right":
+        w = f"{VIDEO_PAN_W}"
+        h = f"{VIDEO_PAN_H}"
+        x = f"(iw-ow)*n/{total_frames}"
+        y = "(ih-oh)/2"
+    else:  # slow_zoom_in (padrão)
+        w = f"1404-324*n/{total_frames}"
+        h = f"2496-576*n/{total_frames}"
+        x = "(iw-ow)/2"
+        y = "(ih-oh)/2"
+    return (
+        f"crop=w='{w}':h='{h}':x='{x}':y='{y}',"
+        f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}"
     )
 
 
@@ -117,6 +174,19 @@ def extract_frame_rgb(video_path: Path, timestamp: float) -> bytes:
     return proc.stdout
 
 
+def mean_abs_diff_rgb(first: bytes, second: bytes) -> float:
+    """Diferença média absoluta entre dois frames RGB24 brutos (amostrados).
+
+    0.0 = frames idênticos (quadro parado). O validador do b-roll usa o
+    mesmo cálculo por cena sobre o vídeo montado.
+    """
+    if not first or len(first) != len(second):
+        return 0.0
+    # Amostra 1 a cada 997 bytes para não varrer 6 MB em Python puro.
+    diffs = [abs(a - b) for a, b in zip(first[::997], second[::997])]
+    return sum(diffs) / max(len(diffs), 1)
+
+
 def clip_has_motion(
     video_path: Path,
     duration: float,
@@ -135,9 +205,4 @@ def clip_has_motion(
     expected = TARGET_WIDTH * TARGET_HEIGHT * 3
     if len(early) < expected or len(late) < expected:
         return False
-    # Amostra 1 a cada 997 bytes para não varrer 6 MB em Python puro.
-    diffs = [
-        abs(a - b) for a, b in zip(early[::997], late[::997])
-    ]
-    mean_diff = sum(diffs) / max(len(diffs), 1)
-    return mean_diff >= min_mean_abs_diff
+    return mean_abs_diff_rgb(early, late) >= min_mean_abs_diff

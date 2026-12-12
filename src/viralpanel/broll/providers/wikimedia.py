@@ -36,7 +36,7 @@ USER_AGENT = (
 PHOTO_MIMES = ("image/jpeg", "image/png")
 
 
-def _title_match_score(title: str, query: str) -> int:
+def title_match_score(title: str, query: str | None) -> int:
     """Quantas palavras da busca aparecem no título do arquivo.
 
     A busca do Commons é full-text (descrição, categorias): uma busca
@@ -44,8 +44,17 @@ def _title_match_score(title: str, query: str) -> int:
     aquário de 1893 — tudo com alguma palavra na descrição. O título
     do arquivo é o sinal mais confiável de que a imagem é sobre o
     assunto ("Confused cat.jpg" vs. "Portrait painting of Maharaja
-    Ranjit Singh").
+    Ranjit Singh).
+
+    Pública porque a escolha do clipe (``pick_best_clip``), o reuso de
+    buraco (``montage``) e o validador usam o mesmo sinal: um clipe só
+    é coerente com a cena quando pelo menos uma palavra da query está
+    no título (score >= 1). Provedores de id opaco (Pexels/Pixabay/
+    Omni) devolvem 0 para tudo — a busca deles já é por query, então
+    a ordem do provedor manda nesses casos.
     """
+    if not query:
+        return 0
     import re
 
     def words(text: str) -> set[str]:
@@ -55,16 +64,22 @@ def _title_match_score(title: str, query: str) -> int:
     return sum(1 for w in words(query) if w in title_words)
 
 
+# Compatibilidade: o nome privado era usado em testes e no ranking interno.
+_title_match_score = title_match_score
+
+
 def _rank_key(clip: Clip, query: str) -> tuple:
     # Relevância do título primeiro; retrato depois (o pick_best_clip
     # exige retrato); altura perto de 1080 por último.
-    return (-_title_match_score(clip.clip_id, query), not clip.is_portrait, abs(clip.height - 1080))
+    return (-title_match_score(clip.clip_id, query), not clip.is_portrait, abs(clip.height - 1080))
 
 
 class WikimediaCommonsProvider(BrollProvider):
     """B-roll do Wikimedia Commons, sem chave."""
 
     name = "wikimedia"
+    # O clip_id é o título do arquivo: a relevância pode (e deve) ser medida.
+    ids_are_titles = True
 
     def __init__(self, user_agent: str = USER_AGENT, opener=None):
         self.user_agent = user_agent
@@ -96,9 +111,16 @@ class WikimediaCommonsProvider(BrollProvider):
         # com 4 palavras específicas ("vintage retro computer 1950s")
         # devolve zero resultados, e a cena ficava sem clipe. Relaxar
         # progressivamente (tirar a última palavra) até achar algo.
+        # Piso de 2 palavras (12/12): relaxar até 1 palavra genérica
+        # ("first", "video") devolvia qualquer coisa — foi assim que o
+        # vídeo de teste do memes ganhou um computador de museu e uma
+        # estação de metrô de Berlim. Query de 1 palavra só relaxa nela
+        # mesma; sem resultado com 2+ palavras, a cena fica sem clipe e
+        # cai no reuso mais relevante / validador, em vez de usar lixo.
         words = query.split()
+        floor = 1 if len(words) <= 1 else 2
         data = None
-        for n in range(len(words), 0, -1):
+        for n in range(len(words), floor - 1, -1):
             attempt = " ".join(words[:n])
             data = self._query(attempt, 6, limit, filetype)
             pages = (data.get("query") or {}).get("pages") or {}

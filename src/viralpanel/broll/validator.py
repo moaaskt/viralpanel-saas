@@ -7,10 +7,15 @@ Antes da prévia, rejeita o vídeo que tenha:
 - algum plano com mais de 4 s;
 - duração fora de 30–45 s ou resolução diferente de 1080x1920;
 - legenda fora da área segura (borda direita além de x=920, ou PlayRes
-  diferente de 1080x1920, ou evento além da duração do vídeo).
+  diferente de 1080x1920, ou evento além da duração do vídeo);
+- alguma cena com clipe sem relação com a query dela (título sem nenhuma
+  palavra da query — o computador de museu e a abelha do vídeo de teste
+  do memes não passariam);
+- alguma cena parada (sem movimento mensurável entre o início e o fim
+  do plano — o zoom antigo era tão sutil que o vídeo parecia slides).
 
-Exceção documentada (padrão v8 da abelha, aprovado pelo Moacir 11/12):
-a base da legenda fica em y=1570, abaixo da área segura conservadora
+Exceção documentada (padrão do Zunto, 12/12):
+a base da legenda fica em y=1660, abaixo da área segura conservadora
 (y<=1400) — o Moacir viu e quer exatamente assim. O validador NÃO reprova
 por isso; só confere a borda direita (x<=920) e o PlayRes.
 """
@@ -22,7 +27,9 @@ from pathlib import Path
 from typing import Any
 
 from viralpanel.branding import SafeZones9x16
+from viralpanel.broll.kenburns import extract_frame_rgb, mean_abs_diff_rgb
 from viralpanel.broll.planner import ScenePlan
+from viralpanel.broll.providers.wikimedia import title_match_score
 from viralpanel.studio.validator import MediaQualityValidator, ValidationResult
 from viralpanel.studio.voice import probe_duration
 
@@ -32,6 +39,12 @@ MAX_SHOT_SECONDS = 4.0
 MIN_VIDEO_SECONDS = 30.0
 MAX_VIDEO_SECONDS = 45.0
 SUBTITLE_RIGHT_EDGE_MAX = 920  # config/channels/zunto.yaml safe_area.right_edge_max
+MIN_SCENE_MOTION_DIFF = 1.0  # mesma régua de clip_has_motion (kenburns)
+
+#: Provedores cujo clip_id é o título do arquivo — a relevância título x
+#: query pode ser medida no validador. Ids opacos (Pexels/Pixabay/Omni)
+#: não passam por essa checagem: a busca deles já é por query.
+TITLE_PROVIDERS = frozenset({"wikimedia"})
 
 
 @dataclass
@@ -141,6 +154,31 @@ def validate_broll_video(
                 f"Poucos clipes distintos: {len(distinct)} (mínimo {MIN_DISTINCT_CLIPS})"
             )
 
+    # 3b. Coerência visual: o clipe de cada cena tem relação com a query
+    # dela (título com pelo menos uma palavra da query). Só vale para
+    # provedores de título (Wikimedia); ids opacos passam direto.
+    if plan is not None and manifest is not None:
+        scenes_by_index = {s.index: s for s in plan.scenes}
+        relevance: dict[int, int] = {}
+        for clip in manifest.get("clips") or []:
+            if not clip.get("resolved"):
+                continue
+            if clip.get("provider") not in TITLE_PROVIDERS:
+                continue
+            scene = scenes_by_index.get(clip.get("scene_index"))
+            if scene is None:
+                continue
+            score = title_match_score(clip.get("id") or "", scene.visual_query_en)
+            relevance[scene.index] = score
+            if score < 1:
+                errors.append(
+                    f"Cena {scene.index} incoerente: clipe "
+                    f"{clip.get('id')!r} sem relação com a query "
+                    f"{scene.visual_query_en!r}"
+                )
+        if relevance:
+            metrics["relevance"] = relevance
+
     # 4. Legenda na área segura.
     if ass_path is not None:
         ass_path = Path(ass_path)
@@ -163,6 +201,35 @@ def validate_broll_video(
                     )
             if info["dialogues"] == 0:
                 errors.append("ASS sem eventos Dialogue (sem legendas)")
+
+    # 5. Movimento por cena: nenhum plano pode ficar parado entre o
+    # início e o fim. Compara dois frames do vídeo montado em cada cena
+    # (a mesma régua de clip_has_motion).
+    if plan is not None:
+        motion: dict[int, float | None] = {}
+        for scene in plan.scenes:
+            if scene.duration <= 0.4:
+                continue
+            try:
+                early = extract_frame_rgb(video_path, scene.start + 0.2)
+                late = extract_frame_rgb(
+                    video_path, max(scene.start + 0.2, scene.end - 0.2)
+                )
+                diff = mean_abs_diff_rgb(early, late)
+            except Exception as exc:  # noqa: BLE001 — medição best-effort
+                warnings.append(
+                    f"Cena {scene.index}: não deu para medir movimento ({exc})"
+                )
+                motion[scene.index] = None
+                continue
+            motion[scene.index] = round(diff, 3)
+            if diff < MIN_SCENE_MOTION_DIFF:
+                errors.append(
+                    f"Cena {scene.index} parada (diferença média {diff:.2f} "
+                    f"< {MIN_SCENE_MOTION_DIFF})"
+                )
+        if motion:
+            metrics["motion"] = motion
 
     return BrollValidation(
         is_valid=len(errors) == 0,
