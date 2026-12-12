@@ -113,7 +113,12 @@ class Scene(BaseModel):
     @classmethod
     def _query_has_2_to_4_words(cls, value: str) -> str:
         words = value.split()
-        if not 2 <= len(words) <= 4:
+        if len(words) > 4:
+            # O roteirista (LLM) às vezes devolve 5–6 palavras ("wild lion
+            # cat side by side"); truncar para as 4 primeiras em vez de
+            # derrubar o vídeo inteiro — a busca é só uma dica p/ o banco.
+            return " ".join(words[:4])
+        if len(words) < 2:
             raise ValueError(f"visual_query_en precisa de 2–4 palavras, recebeu {len(words)}: {value!r}")
         return value
 

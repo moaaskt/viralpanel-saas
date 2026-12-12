@@ -190,8 +190,8 @@ export function NichesPage() {
                 Não foi possível carregar os nichos.
               </p>
               <p className='text-xs text-muted-foreground mt-0.5 max-w-md'>
-                Verifique se o back-end está no ar e se o endpoint GET /niches já foi
-                publicado. {loadError}
+                Verifique se o back-end está no ar e se você está logado.{' '}
+                {loadError}
               </p>
               <Button
                 variant='outline'
@@ -334,6 +334,20 @@ export function NichesPage() {
                           {niche.cor_da_legenda}
                         </code>
                       </div>
+                      {/* Avatar e legenda do nicho */}
+                      <div className='flex items-center gap-2 pt-1 border-t border-border/60'>
+                        <span
+                          className='size-5 rounded-full shrink-0 border-2'
+                          style={{ borderColor: niche.avatar.borda_cor }}
+                          aria-hidden='true'
+                        />
+                        <span className='text-muted-foreground'>
+                          Avatar {niche.avatar.tamanho}px · {niche.avatar.posicao}
+                        </span>
+                        <span className='text-muted-foreground ml-auto'>
+                          {niche.legenda.fonte} {niche.legenda.tamanho}px
+                        </span>
+                      </div>
                     </div>
                   </button>
                 )
@@ -362,27 +376,54 @@ export function NichesPage() {
                   </div>
                 </CardHeader>
                 <CardContent className='p-5'>
-                  <div className='grid gap-6 lg:grid-cols-2'>
-                    {/* Caixa de legenda estilo vídeo */}
+                  <div className='grid gap-6 lg:grid-cols-[240px_1fr]'>
+                    {/* Quadro 9:16 — como a personalização aparece no vídeo */}
                     <div>
                       <p className='text-[10px] uppercase font-bold tracking-wider text-muted-foreground mb-2'>
-                        Legenda no vídeo
+                        Quadro do vídeo (9:16)
                       </p>
-                      <div className='rounded-lg bg-black p-4 min-h-[120px] flex items-end'>
-                        <p className='text-lg sm:text-xl font-bold leading-snug text-white'>
-                          Você sabia que{' '}
-                          <span style={{ color: selected.cor_da_legenda }}>
-                            {selected.tema.topicos[0] ?? selected.display_name.toLowerCase()}
-                          </span>{' '}
-                          pode te surpreender?
+                      <div className='relative mx-auto w-full max-w-[220px] aspect-[9/16] rounded-lg bg-zinc-950 overflow-hidden border border-border/60'>
+                        {/* Cena (ilustrativa) */}
+                        <div className='absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(255,255,255,0.10),transparent_65%)]' />
+                        <p className='absolute top-3 left-0 right-0 text-center text-[10px] font-medium tracking-wide text-zinc-500'>
+                          cena do vídeo
                         </p>
+                        {/* Legenda — caixa preta, embaixo à esquerda */}
+                        <div className='absolute left-2 bottom-14 right-16 rounded-[3px] bg-black/95 px-1.5 py-1'>
+                          <p
+                            className='text-[11px] font-bold leading-snug text-white'
+                            style={{ fontFamily: selected.legenda.fonte }}
+                          >
+                            Você sabia que{' '}
+                            <span style={{ color: selected.cor_da_legenda }}>
+                              {selected.tema.topicos[0] ?? selected.display_name.toLowerCase()}
+                            </span>{' '}
+                            pode te surpreender?
+                          </p>
+                        </div>
+                        {/* Avatar — círculo embaixo à direita, borda do nicho */}
+                        <div
+                          className='absolute right-2 bottom-3 flex items-center justify-center rounded-full bg-zinc-800 text-sm font-bold text-zinc-100'
+                          style={{
+                            width: 52,
+                            height: 52,
+                            border: `${Math.max(2, Math.round(selected.avatar.borda_largura / 2))}px solid ${selected.avatar.borda_cor}`,
+                          }}
+                          aria-label={`Avatar do nicho, ${selected.avatar.tamanho}px no vídeo, posição ${selected.avatar.posicao}`}
+                        >
+                          {selected.display_name.charAt(0)}
+                        </div>
                       </div>
-                      <p className='text-[11px] text-muted-foreground mt-2'>
-                        Fundo preto, texto branco e palavra-chave na cor do nicho (
+                      <p className='text-[11px] text-muted-foreground mt-2 text-center'>
+                        Avatar {selected.avatar.tamanho}px · {selected.avatar.posicao} ·
+                        borda {selected.avatar.borda_largura}px{' '}
                         <code className='font-mono font-semibold text-foreground'>
-                          {selected.cor_da_legenda}
+                          {selected.avatar.borda_cor}
                         </code>
-                        ).
+                      </p>
+                      <p className='text-[11px] text-muted-foreground mt-0.5 text-center'>
+                        Legenda {selected.legenda.fonte} {selected.legenda.tamanho}px ·{' '}
+                        {selected.legenda.posicao}
                       </p>
                     </div>
 
@@ -422,6 +463,12 @@ export function NichesPage() {
                           {selected.cor_da_legenda}
                         </code>
                       </div>
+                      <p className='text-[11px] leading-relaxed text-muted-foreground rounded-lg border border-border/70 bg-muted/30 p-2.5'>
+                        A prévia acima usa as medidas reais do nicho (avatar e
+                        legenda nas posições do padrão v8). O vídeo final usa
+                        a mesma personalização — confira o quadro antes de
+                        disparar a esteira.
+                      </p>
                     </div>
                   </div>
 

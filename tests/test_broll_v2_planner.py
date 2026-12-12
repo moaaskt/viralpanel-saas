@@ -269,3 +269,20 @@ def test_scripting_service_persists_scene_drafts_in_metadata(tmp_path):
         assert drafts and len(drafts) == 1
         assert drafts[0]["visual_query_en"] == "cat close up"
         assert drafts[0]["kind"] == "gancho"
+
+
+def test_scene_query_with_too_many_words_is_truncated_not_rejected():
+    """Fase 5: o roteirista (LLM) devolveu 6 palavras no E2E de 12/12 e o
+    validador derrubou o b-roll inteiro (full_avatar). Truncar p/ 4."""
+    from viralpanel.broll.planner import Scene
+
+    scene = Scene(
+        index=0,
+        kind="fato",
+        narration_text="O leão e o gato lado a lado.",
+        visual_query_en="wild lion cat side by side",
+        visual_prompt="A lion and a cat side by side.",
+        start=0.0,
+        end=3.0,
+    )
+    assert scene.visual_query_en == "wild lion cat side"
