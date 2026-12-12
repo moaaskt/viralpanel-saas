@@ -30,6 +30,18 @@ class Settings(BaseSettings):
     telegram_supervised_mode: bool = True
     telegram_webhook_secret: str | None = None
     tiktok_cookies_path: str | None = None
+    # B-roll Fase 1B (V3/V4): chaves de banco de vídeos e teto de IA.
+    # Padrão ZERO de orçamento: sem orçamento configurado, nenhuma chamada
+    # paga de geração acontece. O modelo de vídeo vem de variável de
+    # ambiente porque a Google já descontinuou um modelo antes.
+    pexels_api_key: str | None = None
+    pixabay_api_key: str | None = None
+    broll_omni_model: str | None = None
+    broll_omni_api_key: str | None = None
+    broll_budget_per_video_usd: float = 0.0
+    broll_budget_per_day_usd: float = 0.0
+    broll_omni_price_per_second_usd: float = 0.07
+    broll_max_generative_scenes_per_video: int = 2
     tiktok_access_token: str | None = None
     tiktok_refresh_token: str | None = None
     tiktok_client_key: str | None = None

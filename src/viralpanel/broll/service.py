@@ -86,13 +86,16 @@ class BrollService:
         providers: list[BrollProvider] | None = None,
         storage: StorageManager | None = None,
         generative_provider: BrollProvider | None = None,
+        max_generative_scenes_per_video: int = 2,
     ):
         from viralpanel.broll.providers.stock import default_stock_providers
 
         self.providers = providers if providers is not None else default_stock_providers()
         self.storage = storage or StorageManager()
-        # V4: provedor de geração por IA (None = sem geração).
+        # V4: provedor de geração por IA (None = sem geração). Só gancho e
+        # até N cenas-chave por vídeo; o teto de custo é do próprio provedor.
         self.generative_provider = generative_provider
+        self.max_generative_scenes_per_video = max_generative_scenes_per_video
 
     def broll_dir(self, run_id: str) -> Path:
         run_dir = self.storage.get_run_dir(run_id)
@@ -110,9 +113,12 @@ class BrollService:
         dest = Path(dest_dir) if dest_dir else self.broll_dir(run_id)
         dest.mkdir(parents=True, exist_ok=True)
         used_ids: set[str] = set()
+        generative_used = 0
         resolved: list[ResolvedScene] = []
         for scene in plan.scenes:
-            entry = self._resolve_scene(scene, dest, used_ids)
+            entry = self._resolve_scene(scene, dest, used_ids, generative_used)
+            if entry.source == "omni":
+                generative_used += 1
             if entry.clip is not None:
                 used_ids.add(entry.clip.clip_id)
             resolved.append(entry)
@@ -123,7 +129,9 @@ class BrollService:
         )
         return resolved
 
-    def _resolve_scene(self, scene, dest: Path, used_ids: set[str]) -> ResolvedScene:
+    def _resolve_scene(
+        self, scene, dest: Path, used_ids: set[str], generative_used: int = 0
+    ) -> ResolvedScene:
         for provider in self.providers:
             if not provider.available:
                 logger.debug("Provedor %s indisponível (sem chave); pulando.", provider.name)
@@ -162,8 +170,26 @@ class BrollService:
                     local_path=local_path,
                     source="stock",
                 )
-        # V4 (geração) e V5 (foto) estendem esta cascata; sem eles, a cena
-        # fica sem resolução e a montagem decide o que fazer (V6).
+        # V4 — geração por IA: só gancho e até N cenas-chave por vídeo, e só
+        # se houver orçamento. Com orçamento zero, o provedor recusa sem
+        # nenhuma chamada paga (ver OmniProvider.generate).
+        generative = self.generative_provider
+        if generative is not None and generative_used < self.max_generative_scenes_per_video:
+            generate = getattr(generative, "generate", None)
+            if callable(generate):
+                dest_path = dest / f"scene-{scene.index:02d}-omni.mp4"
+                clip = generate(scene.visual_prompt, scene.duration, dest_path)
+                if clip is not None:
+                    cost = getattr(generative, "estimate_cost", lambda d: 0.0)(scene.duration)
+                    return ResolvedScene(
+                        scene_index=scene.index,
+                        clip=clip,
+                        local_path=dest_path,
+                        source="omni",
+                        estimated_cost_usd=cost,
+                    )
+        # V5 (foto com movimento) estende esta cascata; sem ele, a cena fica
+        # sem resolução e a montagem decide o que fazer (V6).
         return ResolvedScene(scene_index=scene.index)
 
     def manifest(self, resolved: list[ResolvedScene]) -> dict:
