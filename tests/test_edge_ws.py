@@ -153,8 +153,11 @@ def test_direct_edge_tts_synthesizer_writes_wav_and_sidecar(tmp_path, monkeypatc
     monkeypatch.setattr("shutil.which", lambda cmd: "ffmpeg")
 
     def fake_run(cmd, *args, **kwargs):
-        out_path = Path(cmd[-1])
-        out_path.write_bytes(b"RIFFFAKEWAVEHEADER_FOR_TEST")
+        # A compressão de pausas chama silencedetect com saída "-" (não é
+        # arquivo); sem o guarda, o teste recriava o arquivo "-" na raiz.
+        if cmd[-1] != "-":
+            out_path = Path(cmd[-1])
+            out_path.write_bytes(b"RIFFFAKEWAVEHEADER_FOR_TEST")
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
