@@ -2,6 +2,27 @@ from pydantic import BaseModel, Field
 from viralpanel.models import Script
 
 
+def with_broll_credits(metadata: "PostMetadata", broll_manifest: dict | None) -> "PostMetadata":
+    """Anexa os créditos do b-roll (V7) à descrição e à legenda do post.
+
+    Sem manifesto ou sem clipes resolvidos, devolve os metadados intactos.
+    Aplica-se tanto aos metadados do perfil quanto aos gerados, no momento
+    da publicação (ver ``publishing/service.py``).
+    """
+    from viralpanel.broll.credits import build_credits_text
+
+    credits = build_credits_text(broll_manifest)
+    if not credits:
+        return metadata
+    block = f"\n\n{credits}"
+    return metadata.model_copy(
+        update={
+            "description": f"{metadata.description}{block}",
+            "formatted_caption": f"{metadata.formatted_caption}{block}",
+        }
+    )
+
+
 class PostMetadata(BaseModel):
     platform: str
     title: str = Field(max_length=120)

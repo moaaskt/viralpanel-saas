@@ -14,7 +14,7 @@ from viralpanel.publishing.auth import PlatformCredentials
 from viralpanel.publishing.base import BasePublisher, MockPublisher, PublicationResult
 from viralpanel.publishing.facebook import FacebookPublisher
 from viralpanel.publishing.instagram import InstagramPublisher
-from viralpanel.publishing.metadata import MetadataGenerator, PostMetadata
+from viralpanel.publishing.metadata import MetadataGenerator, PostMetadata, with_broll_credits
 from viralpanel.publishing.tiktok import TikTokPublisher
 from viralpanel.publishing.youtube import YouTubePublisher
 from viralpanel.telegram.notifier import TelegramNotifier
@@ -266,6 +266,10 @@ class PublishingService:
                         script=script, platform=platform
                     ) or self.metadata_generator.generate(
                         script=script, platform=platform
+                    )
+                    # V7: créditos do b-roll (Pexels/Pixabay/IA) na descrição.
+                    metadata = with_broll_credits(
+                        metadata, (script.metadata_json or {}).get("broll_manifest")
                     )
                     res = publisher.publish(
                         video_path=video_path,

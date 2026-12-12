@@ -271,6 +271,15 @@ class BrollService:
         resolved = self.resolve_plan(plan, run_id)
         manifest = self.manifest(resolved)
         manifest["scene_plan"] = plan.to_dict()
+        # V7: o manifesto (sem o plano aninhado) também fica no Script, para
+        # a publicação gerar os créditos na descrição do post.
+        metadata["broll_manifest"] = {
+            "clips": manifest["clips"],
+            "resolved_count": manifest["resolved_count"],
+            "total_scenes": manifest["total_scenes"],
+            "estimated_cost_usd": manifest["estimated_cost_usd"],
+        }
+        script.metadata_json = metadata
         source_path = default_source_path(run_id, self.storage)
         try:
             assemble_source_video(resolved, plan, source_path)
