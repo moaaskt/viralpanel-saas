@@ -1,7 +1,7 @@
 """nichos editáveis (M4)
 
-Revision ID: 007
-Revises: 006
+Revision ID: 008
+Revises: 007
 Create Date: 2026-12-12 00:00:00.000000
 
 Cria a tabela ``niches`` e a semeia com os nichos padrão de
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # Revision identifiers, used by Alembic.
-revision: str = "007"
-down_revision: Union[str, None] = "006"
+revision: str = "008"
+down_revision: Union[str, None] = "007"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

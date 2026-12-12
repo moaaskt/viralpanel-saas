@@ -25,7 +25,7 @@ def alembic_config_sqlite(tmp_path):
         engine.dispose()
 
 
-def test_migration_004_creates_tenants_users_and_backfills(alembic_config_sqlite):
+def test_migration_005_creates_tenants_users_and_backfills(alembic_config_sqlite):
     """004 cria tenants/users, semeia o tenant padrão e preenche tenant_id."""
     cfg, engine = alembic_config_sqlite
 
@@ -43,7 +43,7 @@ def test_migration_004_creates_tenants_users_and_backfills(alembic_config_sqlite
 
     with engine.connect() as conn:
         cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "004")
+        command.upgrade(cfg, "005")
 
     inspector = inspect(engine)
     assert {"tenants", "users"}.issubset(set(inspector.get_table_names()))
@@ -62,12 +62,12 @@ def test_migration_004_creates_tenants_users_and_backfills(alembic_config_sqlite
             assert "tenant_id" in cols, table
 
 
-def test_migration_004_downgrade_removes_tables(alembic_config_sqlite):
+def test_migration_005_downgrade_removes_tables(alembic_config_sqlite):
     """Downgrade da 004 remove tenants/users e as colunas tenant_id."""
     cfg, engine = alembic_config_sqlite
     with engine.connect() as conn:
         cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "004")
+        command.upgrade(cfg, "005")
         command.downgrade(cfg, "003")
     inspector = inspect(engine)
     assert "tenants" not in inspector.get_table_names()

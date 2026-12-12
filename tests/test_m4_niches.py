@@ -90,12 +90,12 @@ def alembic_config_sqlite(tmp_path):
         engine.dispose()
 
 
-def test_migration_007_creates_and_seeds_niches(alembic_config_sqlite):
+def test_migration_008_creates_and_seeds_niches(alembic_config_sqlite):
     """007 cria a tabela e semeia os 9 nichos do YAML."""
     cfg, engine = alembic_config_sqlite
     with engine.connect() as conn:
         cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "007")
+        command.upgrade(cfg, "008")
     assert "niches" in inspect(engine).get_table_names()
     from sqlalchemy import text
 
@@ -107,7 +107,7 @@ def test_migration_007_creates_and_seeds_niches(alembic_config_sqlite):
     ]
     with engine.connect() as conn:
         cfg.attributes["connection"] = conn
-        command.downgrade(cfg, "006")
+        command.downgrade(cfg, "007")
     assert "niches" not in inspect(engine).get_table_names()
 
 

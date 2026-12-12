@@ -123,15 +123,15 @@ def alembic_config_sqlite(tmp_path):
         engine.dispose()
 
 
-def test_migration_006_creates_connections(alembic_config_sqlite):
+def test_migration_007_creates_connections(alembic_config_sqlite):
     cfg, engine = alembic_config_sqlite
     with engine.connect() as conn:
         cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "006")
+        command.upgrade(cfg, "007")
     assert "connections" in inspect(engine).get_table_names()
     with engine.connect() as conn:
         cfg.attributes["connection"] = conn
-        command.downgrade(cfg, "005")
+        command.downgrade(cfg, "006")
     assert "connections" not in inspect(engine).get_table_names()
 
 

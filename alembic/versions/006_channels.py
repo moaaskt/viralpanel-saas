@@ -1,7 +1,7 @@
 """canais (M1)
 
-Revision ID: 005
-Revises: 004
+Revision ID: 006
+Revises: 005
 Create Date: 2026-12-12 00:00:00.000000
 
 Cria a tabela ``channels``: um canal liga um nicho a uma grade de
@@ -14,8 +14,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # Revision identifiers, used by Alembic.
-revision: str = "005"
-down_revision: Union[str, None] = "004"
+revision: str = "006"
+down_revision: Union[str, None] = "005"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

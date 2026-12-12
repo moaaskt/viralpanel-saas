@@ -1,7 +1,7 @@
 """connections por canal (M2)
 
-Revision ID: 006
-Revises: 005
+Revision ID: 007
+Revises: 006
 Create Date: 2026-12-12 00:00:00.000000
 
 Cria a tabela ``connections``: uma conexão por (canal, plataforma), com
@@ -14,8 +14,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # Revision identifiers, used by Alembic.
-revision: str = "006"
-down_revision: Union[str, None] = "005"
+revision: str = "007"
+down_revision: Union[str, None] = "006"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

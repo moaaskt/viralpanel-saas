@@ -1,7 +1,7 @@
 """tenants e users + tenant_id nas tabelas existentes (M3)
 
-Revision ID: 004
-Revises: 003
+Revision ID: 005
+Revises: 004
 Create Date: 2026-12-12 00:00:00.000000
 
 Cria as tabelas ``tenants`` e ``users`` e adiciona ``tenant_id`` em
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # Revision identifiers, used by Alembic.
-revision: str = "004"
-down_revision: Union[str, None] = "003"
+revision: str = "005"
+down_revision: Union[str, None] = "004"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
