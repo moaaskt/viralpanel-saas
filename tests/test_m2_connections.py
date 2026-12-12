@@ -304,7 +304,8 @@ def test_youtube_refresh_centralized_and_persisted(db_session):
     fresh = db_session.get(Connection, conn.id)
     assert fresh.status == "active"
     assert connection_tokens(fresh)[0] == "ya29.novo-87654321"
-    assert fresh.expires_at > datetime.now(timezone.utc)
+    # SQLite devolve naive; comparar sem tz.
+    assert fresh.expires_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
 
 
 def test_no_token_leaks_into_logs(db_session, caplog):
