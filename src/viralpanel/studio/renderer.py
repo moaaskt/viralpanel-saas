@@ -249,8 +249,14 @@ def build_reaction_filter_complex(
     source_height: int,
     has_video: bool,
     fonts_dir: Path | str | None,
+    avatar_x: str | int | None = None,
+    avatar_y: str | int | None = None,
 ) -> str:
-    """Constrói grafo de filtros FFmpeg single-pass adaptativo com fontsdir obrigatório (fail-closed)."""
+    """Constrói grafo de filtros FFmpeg single-pass adaptativo com fontsdir obrigatório (fail-closed).
+
+    ``avatar_x``/``avatar_y`` posicionam o PIP do avatar (B2: por nicho);
+    sem eles, vale o padrão v8 da abelha (x=678, y=1361).
+    """
     if fonts_dir is None or not str(fonts_dir).strip():
         raise FontResolutionError(
             "O diretório de fontes fonts_dir é obrigatório para renderização e não pode ser omitido."
@@ -265,9 +271,11 @@ def build_reaction_filter_complex(
     avatar_filter = (
         f"[1:v]scale={avatar_size}:{avatar_size}:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba[pip];"
     )
+    avatar_x_expr = avatar_x if avatar_x is not None else SafeZones9x16.AVATAR_MARGIN_LEFT
+    avatar_y_expr = avatar_y if avatar_y is not None else SafeZones9x16.AVATAR_MARGIN_TOP
     overlay_pip = (
-        f"overlay={SafeZones9x16.AVATAR_MARGIN_LEFT}:"
-        f"{SafeZones9x16.AVATAR_MARGIN_TOP}:"
+        f"overlay={avatar_x_expr}:"
+        f"{avatar_y_expr}:"
         f"shortest=1:format=yuv420:alpha=straight[composed];"
     )
     ass_filter = f"[composed]ass='{escaped_ass}':fontsdir='{escaped_fontsdir}'[vout]"
@@ -444,6 +452,10 @@ class ReactionVideoRenderer:
                 ]
 
             avatar_size = request.avatar_config.size if request.avatar_config else self.avatar_size
+            # B2: posição do avatar por nicho (AvatarConfig do NicheAvatar);
+            # sem avatar_config, o builder usa o padrão v8.
+            avatar_x = request.avatar_config.overlay_x_expr if request.avatar_config else None
+            avatar_y = request.avatar_config.overlay_y_expr if request.avatar_config else None
 
             filter_complex = build_reaction_filter_complex(
                 composition=composition,
@@ -453,6 +465,8 @@ class ReactionVideoRenderer:
                 source_height=source_height,
                 has_video=has_video,
                 fonts_dir=resolved_font.fonts_dir,
+                avatar_x=avatar_x,
+                avatar_y=avatar_y,
             )
 
         cmd = [

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from viralpanel.branding import SafeZones9x16
 from viralpanel.discovery.service import fenced_update_source_in_tx
 from viralpanel.models import Asset, Script
+from viralpanel.niches import Niche, avatar_for_niche, legenda_for_niche
 from viralpanel.storage import StorageManager
 from viralpanel.studio.avatar import AvatarConfig, BaseAvatarAnimator
 from viralpanel.studio.renderer import (
@@ -36,7 +37,12 @@ class StudioService:
         layout: str = "reaction",
         layout_fallback: str | None = None,
         highlight_color: str | None = None,
+        niche: Niche | None = None,
     ):
+        """``niche`` (B2) liga avatar e legenda do nicho à esteira: o avatar
+        (tamanho, posição, borda) e a legenda (fonte, tamanho, cores,
+        posição) do nicho passam a valer na renderização. Sem nicho, vale
+        o padrão v8 do Zunto (fallback em ``niches.py``)."""
         if layout not in ("reaction", "full_avatar"):
             raise ValueError(f"Layout de renderização desconhecido: {layout!r}")
         if layout_fallback is not None and layout_fallback not in ("reaction", "full_avatar"):
@@ -45,12 +51,30 @@ class StudioService:
         self.avatar_animator = avatar_animator
         self.renderer = renderer or ReactionVideoRenderer()
         self.storage = storage or StorageManager()
-        self.avatar_config = avatar_config or getattr(avatar_animator, "config", None)
+        self.niche = niche
+        # B2: avatar e legenda do nicho (fallback v8 quando sem nicho).
+        self.niche_avatar = avatar_for_niche(niche)
+        self.niche_legenda = legenda_for_niche(niche)
+        if avatar_config is not None:
+            self.avatar_config = avatar_config
+        elif niche is not None:
+            self.avatar_config = AvatarConfig(
+                avatar_image_path=self.niche_avatar.imagem,
+                **self.niche_avatar.to_avatar_kwargs(),
+            )
+        else:
+            self.avatar_config = getattr(avatar_animator, "config", None)
+        if niche is not None and hasattr(avatar_animator, "config"):
+            # O animador lê tamanho/borda do próprio config na geração do
+            # vídeo do avatar; sem isso a borda do nicho não apareceria.
+            avatar_animator.config = self.avatar_config
         self.composition = composition or ReactionCompositionSpec()
         self.layout = layout
         self.layout_fallback = layout_fallback
         # Cor de destaque da legenda do nicho (#FFD400 no Zunto, padrão v8).
-        self.highlight_color = highlight_color or "#FFD400"
+        self.highlight_color = highlight_color or (
+            niche.cor_da_legenda if niche is not None else "#FFD400"
+        )
 
     def _find_source_video(self, run_id: str) -> Path | None:
         """Vídeo-fonte real do run, se existir com stream de vídeo; None caso contrário."""
@@ -139,11 +163,20 @@ class StudioService:
                 )
 
             subtitles_path = assets_dir / "captions.ass"
+            # B2: fonte, tamanho, cores e posição da legenda vêm do nicho
+            # (fallback v8); as margens ASS vêm de NicheLegenda.ass_margins().
+            margin_l, margin_r, margin_v = self.niche_legenda.ass_margins()
             job_config = SubtitleJobConfig(
                 script_text=script_text,
                 total_duration=voice_duration,
                 output_path=subtitles_path,
-                margin_v=SafeZones9x16.SUBTITLE_MARGIN_V,
+                font_size=self.niche_legenda.tamanho,
+                font_name=self.niche_legenda.fonte,
+                margin_l=margin_l,
+                margin_r=margin_r,
+                margin_v=margin_v,
+                text_color=self.niche_legenda.cor_texto,
+                background_color=self.niche_legenda.cor_fundo,
                 timing_mode="word_timestamp_aligned" if word_timestamps else "proportional_character_estimate",
                 word_timestamps=word_timestamps,
                 highlight_color=self.highlight_color,

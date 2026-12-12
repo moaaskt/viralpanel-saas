@@ -294,6 +294,8 @@ class PublishingService:
                     final_status = res.status
 
                 now_utc = datetime.now(timezone.utc)
+                # B1: o nicho da publicação vem do vídeo-fonte do roteiro.
+                source_video = getattr(script, "source_video", None)
                 pub_record = Publication(
                     asset_id=asset.id,
                     platform=platform,
@@ -301,6 +303,7 @@ class PublishingService:
                     published_at=now_utc if final_status == "published" else None,
                     url=res.url,
                     status=final_status,
+                    niche=getattr(source_video, "niche", None),
                 )
                 try:
                     db.add(pub_record)

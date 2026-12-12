@@ -22,8 +22,11 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,
     beat_schedule={
-        "daily-pipeline-trigger": {
-            "task": "viralpanel.tasks.trigger_daily_pipeline",
+        # B5: o Beat dispara só o despachante (01:00); ele enfileira uma
+        # run por nicho ativo a partir de config/niches.yaml. A entrada
+        # única sem nicho ("daily-pipeline-trigger") foi removida.
+        "daily-pipelines-dispatch": {
+            "task": "viralpanel.tasks.dispatch_daily_pipelines",
             "schedule": crontab(hour=1, minute=0),
         }
     },

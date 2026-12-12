@@ -29,6 +29,10 @@ class SourceVideo(Base):
     reservation_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     claimed_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # Nicho do SaaS (B1): a garimpagem grava aqui; a seleção filtra por ele.
+    # NULL = vídeo coletado antes da coluna existir (legado, tratado como
+    # o nicho padrão "curiosidades" na seleção).
+    niche: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     scripts: Mapped[list["Script"]] = relationship(back_populates="source_video")
 
@@ -75,6 +79,8 @@ class Publication(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     url: Mapped[str | None] = mapped_column(String(512))
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    # Nicho do SaaS (B1): copiado do SourceVideo do roteiro na publicação.
+    niche: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     asset: Mapped["Asset"] = relationship(back_populates="publications")
 
@@ -89,3 +95,6 @@ class PipelineRun(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     duration_seconds: Mapped[float | None] = mapped_column(Float)
     run_metadata: Mapped[dict | None] = mapped_column(JSON)
+    # Nicho do SaaS (B1): id do nicho da run (ex.: "animais"); NULL = Zunto
+    # legado, sem nicho explícito (equivale a "curiosidades").
+    niche: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)

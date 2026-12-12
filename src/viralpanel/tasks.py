@@ -1,6 +1,7 @@
 import logging
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from viralpanel.celery_app import celery_app
 from viralpanel.config import get_settings
 from viralpanel.database import SessionLocal
+from viralpanel.dates import today_local
 from viralpanel.discovery.service import DiscoveryService
 from viralpanel.discovery.tiktok import MockDiscoveryScraper, TikTokDiscoveryScraper
 from viralpanel.idempotency import IdempotencyManager
@@ -182,6 +184,8 @@ def build_default_services(
             layout=_resolve_studio_layout(),
             layout_fallback=_resolve_studio_layout_fallback(),
             highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
+            # B2: avatar e legenda do nicho ligados à esteira.
+            niche=niche_obj,
         )
         if stop_after == "production":
             return (discovery, scripting, studio, None, None)
@@ -218,6 +222,8 @@ def build_default_services(
         layout=_resolve_studio_layout(),
         layout_fallback=_resolve_studio_layout_fallback(),
         highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
+        # B2: avatar e legenda do nicho ligados à esteira.
+        niche=niche_obj,
     )
     if stop_after == "production":
         return (discovery, scripting, studio, None, None)
@@ -489,103 +495,149 @@ def trigger_daily_pipeline(
     if stop_after is not None and stop_after != "production":
         raise ValueError(f"Unsupported stop_after stage: {stop_after}")
 
-    run_date = run_date or date.today().isoformat()
+    run_date = run_date or today_local().isoformat()
     locker = locker or IdempotencyManager()
     key = f"daily:{run_date}"
     if niche is not None:
         key = f"daily:{run_date}:{niche}"
     lock_acquired = False
-    if not force:
-        lock_acquired = locker.acquire_lock(key, ttl_seconds=6 * 3600)
-        if not lock_acquired:
-            return {"status": "skipped", "reason": "duplicate", "run_date": run_date}
+    try:
+        if not force:
+            lock_acquired = locker.acquire_lock(key, ttl_seconds=6 * 3600)
+            if not lock_acquired:
+                return {"status": "skipped", "reason": "duplicate", "run_date": run_date}
 
-    if discovery_service is None:
-        (
-            discovery_service,
-            default_scripting,
-            default_studio,
-            default_supervision,
-            default_publishing,
-        ) = build_default_services(stop_after=stop_after, niche=niche)
-        scripting_service = scripting_service or default_scripting
-        studio_service = studio_service or default_studio
-        supervision_service = supervision_service or default_supervision
-        publishing_service = publishing_service or default_publishing
-
-    if stop_after == "production":
-        supervision_service = None
-        publishing_service = None
-
-    factory = session_factory or SessionLocal
-    start = time.monotonic()
-    with factory() as db:
-        req_id = getattr(getattr(self, "request", None), "id", None)
-        retries = getattr(getattr(self, "request", None), "retries", 0) or 0
-        run: PipelineRun | None = None
-        if existing_run_id:
-            run = db.get(PipelineRun, existing_run_id)
-        elif retries > 0 and req_id:
-            failed_runs = db.scalars(
-                select(PipelineRun)
-                .where(PipelineRun.status == "failed")
-                .order_by(PipelineRun.started_at.desc())
-            ).all()
-            for candidate_run in failed_runs:
-                if (candidate_run.run_metadata or {}).get("celery_task_id") == req_id:
-                    run = candidate_run
-                    break
-
-        if run is not None:
-            run.status = "running"
-            run.error_message = None
-            db.commit()
-        else:
-            init_meta = {"run_date": run_date, HEARTBEAT_KEY: datetime.now(timezone.utc).isoformat()}
-            if niche is not None:
-                init_meta["niche"] = niche
-            if stop_after is not None:
-                init_meta["stop_after"] = stop_after
-            if req_id:
-                init_meta["celery_task_id"] = req_id
-            run = PipelineRun(stage="init", status="running", run_metadata=init_meta)
-            db.add(run)
-            db.commit()
-
-        try:
-            run.run_metadata = _run_pipeline(
-                run,
-                db,
+        if discovery_service is None:
+            (
                 discovery_service,
-                scripting_service,
-                studio_service,
-                supervision_service,
-                publishing_service,
-                stop_after=stop_after,
-            )
-            run.status = "completed"
-        except Exception as exc:
-            db.rollback()
-            run.status = "failed"
-            run.error_message = str(exc)
-            if supervision_service:
-                supervision_service.notifier.notify_error(run.id, run.stage, str(exc))
-            # Só libera a trava se esta execução a adquiriu: um retry
-            # com force=True nunca a segurou.
-            if lock_acquired:
+                default_scripting,
+                default_studio,
+                default_supervision,
+                default_publishing,
+            ) = build_default_services(stop_after=stop_after, niche=niche)
+            scripting_service = scripting_service or default_scripting
+            studio_service = studio_service or default_studio
+            supervision_service = supervision_service or default_supervision
+            publishing_service = publishing_service or default_publishing
+
+        if stop_after == "production":
+            supervision_service = None
+            publishing_service = None
+
+        factory = session_factory or SessionLocal
+        start = time.monotonic()
+        with factory() as db:
+            req_id = getattr(getattr(self, "request", None), "id", None)
+            retries = getattr(getattr(self, "request", None), "retries", 0) or 0
+            run: PipelineRun | None = None
+            if existing_run_id:
+                run = db.get(PipelineRun, existing_run_id)
+            elif retries > 0 and req_id:
+                failed_runs = db.scalars(
+                    select(PipelineRun)
+                    .where(PipelineRun.status == "failed")
+                    .order_by(PipelineRun.started_at.desc())
+                ).all()
+                for candidate_run in failed_runs:
+                    if (candidate_run.run_metadata or {}).get("celery_task_id") == req_id:
+                        run = candidate_run
+                        break
+
+            if run is not None:
+                run.status = "running"
+                run.error_message = None
+                if niche is not None:
+                    run.niche = niche
+                db.commit()
+            else:
+                init_meta = {"run_date": run_date, HEARTBEAT_KEY: datetime.now(timezone.utc).isoformat()}
+                if niche is not None:
+                    init_meta["niche"] = niche
+                if stop_after is not None:
+                    init_meta["stop_after"] = stop_after
+                if req_id:
+                    init_meta["celery_task_id"] = req_id
+                run = PipelineRun(stage="init", status="running", run_metadata=init_meta, niche=niche)
+                db.add(run)
+                db.commit()
+
+            try:
+                run.run_metadata = _run_pipeline(
+                    run,
+                    db,
+                    discovery_service,
+                    scripting_service,
+                    studio_service,
+                    supervision_service,
+                    publishing_service,
+                    stop_after=stop_after,
+                )
+                run.status = "completed"
+            except Exception as exc:
+                db.rollback()
+                run.status = "failed"
+                run.error_message = str(exc)
+                if supervision_service:
+                    supervision_service.notifier.notify_error(run.id, run.stage, str(exc))
+                raise
+            finally:
+                run.duration_seconds = time.monotonic() - start
+                db.commit()
+            meta = run.run_metadata or {}
+            return {
+                "status": run.status,
+                "run_id": run.id,
+                "run_date": run_date,
+                "selected_video_id": meta.get("selected_video_id"),
+                "script_id": meta.get("script_id"),
+                "final_asset_id": meta.get("final_asset_id"),
+                "approval_status": meta.get("approval_status"),
+                "published_count": meta.get("published_count", 0),
+            }
+
+    except Exception:
+        # B3: qualquer falha depois da trava (ex.: build_default_services()
+        # sem TELEGRAM_BOT_TOKEN) libera a trava, senão ela fica presa por
+        # 6h e os retries voltam como `skipped: duplicate` sem rodar nada.
+        # Só libera se esta execução a adquiriu (force=True nunca segurou).
+        if lock_acquired:
+            try:
                 locker.release_lock(key)
-            raise
-        finally:
-            run.duration_seconds = time.monotonic() - start
-            db.commit()
-        meta = run.run_metadata or {}
-        return {
-            "status": run.status,
-            "run_id": run.id,
-            "run_date": run_date,
-            "selected_video_id": meta.get("selected_video_id"),
-            "script_id": meta.get("script_id"),
-            "final_asset_id": meta.get("final_asset_id"),
-            "approval_status": meta.get("approval_status"),
-            "published_count": meta.get("published_count", 0),
-        }
+            except Exception:  # noqa: BLE001 - liberar a trava não pode mascarar o erro
+                logger.warning("Falha ao liberar trava diária %s", key)
+        raise
+
+
+def _niches_config_path() -> Path:
+    """Caminho padrão de config/niches.yaml a partir da raiz do repo."""
+    return Path(__file__).resolve().parents[2] / "config" / "niches.yaml"
+
+
+@celery_app.task(
+    name="viralpanel.tasks.dispatch_daily_pipelines",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    max_retries=3,
+)
+def dispatch_daily_pipelines(
+    run_date: str | None = None,
+    niches_path: str | Path | None = None,
+) -> dict:
+    """Despachante do Beat (B5): enfileira uma run por nicho ativo.
+
+    Lê os nichos de ``config/niches.yaml`` (enquanto M1 — entidade Canal —
+    não existe) e dispara ``trigger_daily_pipeline`` uma vez por nicho, no
+    mesmo ``run_date``. Cada nicho tem sua própria trava diária
+    (``daily:<data>:<nicho>``), então as runs não colidem entre si.
+    """
+    from viralpanel.niches import load_niches
+
+    day = run_date or today_local().isoformat()
+    niches = load_niches(niches_path or _niches_config_path())
+    dispatched: list[dict] = []
+    for niche in niches:
+        task = trigger_daily_pipeline.delay(run_date=day, niche=niche.id)
+        dispatched.append({"niche": niche.id, "task_id": str(task.id)})
+        logger.info("Despachada run diária do nicho %s (task %s)", niche.id, task.id)
+    return {"status": "dispatched", "run_date": day, "niches": dispatched}
