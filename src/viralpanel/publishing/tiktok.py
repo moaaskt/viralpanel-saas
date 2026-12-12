@@ -324,7 +324,19 @@ class TikTokPublisher(BasePublisher):
         if video_size // effective_chunk_size == 1 and video_size > self.MAX_CHUNK_SIZE:
             effective_chunk_size = max(self.MIN_CHUNK_SIZE, video_size // 2)
 
+        # Regra oficial do TikTok (Media Transfer Guide): total_chunk_count é
+        # video_size // chunk_size, arredondado PARA BAIXO; o último chunk
+        # absorve o resto e pode ser maior que chunk_size (até 128 MB).
         total_chunk_count = video_size // effective_chunk_size
+        if total_chunk_count == 1 and video_size > effective_chunk_size:
+            # Único chunk: o TikTok exige chunk_size == video_size, senão o
+            # init falha com 400 "The chunk size is invalid". Foi o que
+            # derrubou a abelha v8 às 19h (12,19 MiB com chunk de 10 MiB:
+            # total=1 declarado, mas o chunk real tinha 12,19 MiB).
+            # (Um total=2 aqui também é rejeitado: "The total chunk count
+            # is invalid" — o TikTok espera o piso, não o teto.)
+            return video_size, 1, [(0, video_size - 1)]
+
         ranges: list[tuple[int, int]] = []
         for idx in range(total_chunk_count):
             start = idx * effective_chunk_size

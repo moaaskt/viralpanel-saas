@@ -209,7 +209,11 @@ def test_tiktok_publisher_single_chunk_and_status_polling(tmp_path):
 
 
 def test_tiktok_publisher_multi_chunk_respects_5mb_limit_and_final_chunk(tmp_path):
-    """Vídeo de 12 MiB com chunk_size de 5 MiB envia 2 chunks: 5 MiB + chunk final de 7 MiB."""
+    """Vídeo de 12 MiB com chunk_size de 5 MiB envia 2 chunks: 5 MiB + chunk final de 7 MiB.
+
+    Regra oficial do TikTok: total_chunk_count = video_size // chunk_size
+    (piso); o último chunk absorve o resto e pode ser maior que chunk_size.
+    """
     min_chunk = 5 * 1024 * 1024
     total_size = 12 * 1024 * 1024
     video_file = tmp_path / "large_video.mp4"
@@ -267,6 +271,32 @@ def test_tiktok_publisher_multi_chunk_respects_5mb_limit_and_final_chunk(tmp_pat
     assert h1["content-length"] == str(total_size - min_chunk)
     assert len(put_requests[1].data) == total_size - min_chunk
     assert put_requests[1].data[:8] == b"BBBBBBBB"
+
+
+def test_tiktok_publisher_bee_v8_chunk_plan_regression(tmp_path):
+    """Regressão do bug da abelha v8 (11/12 19h): arquivo de 12.783.384 bytes
+    (12,19 MiB) com o chunk padrão de 10 MiB. O piso dá total_chunk_count=1,
+    mas chunk_size=10 MiB < arquivo — o TikTok rejeitou no init com
+    'The chunk size is invalid' (400 invalid_params). Com um único chunk, o
+    chunk_size declarado tem que ser o tamanho do arquivo. (Tentar total=2
+    também é rejeitado: 'The total chunk count is invalid' — o TikTok
+    espera o piso.)"""
+    video_file = tmp_path / "abelha_v8.mp4"
+    video_file.write_bytes(b"V" * 12783384)
+    meta = MetadataGenerator().generate("Abelha v8", "tiktok")
+    pub = TikTokPublisher(
+        access_token="tt_token_ok",
+        refresh_token=None,
+        client_key=None,
+        client_secret=None,
+        expires_at=time.time() + 7200,
+        poll_interval=0,
+    )
+    chunk_size, total, ranges = pub._plan_chunks(12783384)
+    assert chunk_size == 12783384
+    assert total == 1
+    assert ranges == [(0, 12783383)]
+    assert sum(end - start + 1 for start, end in ranges) == 12783384
 
 
 def test_tiktok_publisher_errors_incomplete_failed_rate_limit_and_timeout(tmp_path):
