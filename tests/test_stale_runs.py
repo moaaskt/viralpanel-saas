@@ -17,7 +17,14 @@ from sqlalchemy.pool import StaticPool
 
 from viralpanel.api.app import create_app
 from viralpanel.database import Base, get_db_session
-from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo
+from viralpanel.models import (
+    DEFAULT_TENANT_ID,
+    Asset,
+    PipelineRun,
+    Publication,
+    Script,
+    SourceVideo,
+)
 from viralpanel.stale_runs import (
     HEARTBEAT_KEY,
     STALE_AFTER_MINUTES,
@@ -152,7 +159,13 @@ def test_set_stage_updates_stage_and_heartbeat(db_session: Session):
 
 
 def test_get_runs_reconciles_stale_runs(db_session: Session):
+    from tests.auth_helpers import login_client, seed_tenant_and_user
+
+    seed_tenant_and_user(db_session)
     stale = _make_run(db_session, started_hours_ago=3.0, stage="render")
+    # A reconciliação e a listagem são filtradas por tenant (M3).
+    stale.tenant_id = DEFAULT_TENANT_ID
+    db_session.commit()
     app = create_app()
 
     def override_get_db():
@@ -160,6 +173,7 @@ def test_get_runs_reconciles_stale_runs(db_session: Session):
 
     app.dependency_overrides[get_db_session] = override_get_db
     with TestClient(app) as client:
+        login_client(client)
         resp = client.get("/api/runs")
     assert resp.status_code == 200
     rows = {row["id"]: row for row in resp.json()}
