@@ -125,24 +125,33 @@ def _normalize_slot_instant(value: datetime, tz) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _occupied_publication_slots(db: Session, tz) -> set[tuple[str, datetime]]:
+def _occupied_publication_slots(db: Session, tz, now: datetime | None = None) -> set[tuple[str, datetime]]:
     """Slots (plataforma, instante) já reservados por publicações agendadas.
 
-    Lê a tabela publications sem filtro de data no SQL (a tabela é pequena e
-    isso evita divergências de comparação de datetimes entre Postgres/SQLite);
-    o filtro por instante é feito em Python, na comparação com o candidato.
+    E5: o filtro por ``status`` e por ``scheduled_for >= agora`` é feito
+    no SQL (com o índice composto (platform, status, scheduled_for) da
+    migration 011) — a tabela não é mais varrida inteira. No SQLite, o
+    filtro de data no SQL é pulado (o banco grava datetimes sem tz e a
+    comparação com um instante aware diverge entre dialetos); o filtro
+    por instante continua em Python, na comparação com o candidato.
     """
     occupied: set[tuple[str, datetime]] = set()
     if db is None:
         return occupied
-    rows = db.scalars(
-        select(Publication).where(
-            Publication.status.in_(OCCUPYING_PUBLICATION_STATUSES),
-            Publication.scheduled_for.is_not(None),
-        )
-    ).all()
+    now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    stmt = select(Publication).where(
+        Publication.status.in_(OCCUPYING_PUBLICATION_STATUSES),
+        Publication.scheduled_for.is_not(None),
+    )
+    bind = db.get_bind()
+    if bind is not None and getattr(bind.dialect, "name", "") == "postgresql":
+        stmt = stmt.where(Publication.scheduled_for >= now_utc)
+    rows = db.scalars(stmt).all()
     for row in rows:
-        occupied.add((row.platform, _normalize_slot_instant(row.scheduled_for, tz)))
+        instant = _normalize_slot_instant(row.scheduled_for, tz)
+        if instant < now_utc:
+            continue  # slot passado não ocupa nada no futuro
+        occupied.add((row.platform, instant))
     return occupied
 
 
@@ -176,7 +185,9 @@ def _resolve_publish_schedule(
     if channel is not None and channel.schedule:
         tz = ZoneInfo(channel.timezone or "America/Sao_Paulo")
         now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
-        occupied = _occupied_publication_slots(db, tz)
+        # E5: o "agora" da ocupação é o mesmo do cálculo de slots (não o
+        # relógio real), para o teste com data simulada funcionar.
+        occupied = _occupied_publication_slots(db, tz, now=now_local)
 
         def slots_for_day(_day) -> dict[str, list[str]]:
             return {
@@ -190,7 +201,9 @@ def _resolve_publish_schedule(
         profile = load_default_zunto_profile()
         tz = ZoneInfo(profile.cfg.get("timezone", "America/Sao_Paulo"))
         now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
-        occupied = _occupied_publication_slots(db, tz)
+        # E5: o "agora" da ocupação é o mesmo do cálculo de slots (não o
+        # relógio real), para o teste com data simulada funcionar.
+        occupied = _occupied_publication_slots(db, tz, now=now_local)
 
         def slots_for_day(day) -> dict[str, list[str]]:
             return profile.slots_for_day(day)

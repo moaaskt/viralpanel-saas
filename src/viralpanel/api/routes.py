@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hmac
 import json
 import threading
+import time
 from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -116,6 +117,34 @@ ASSET_SORTS = {
 
 _redis_clients: dict[str, redis.Redis] = {}
 _redis_clients_lock = threading.Lock()
+
+#: E5: cache curto do /stats por (tenant, engine) por 30 s. Os counts
+#: varrem 6 tabelas; o painel chama /stats a cada refresh e não precisa
+#: de precisão de segundo. A chave inclui o engine para que bancos
+#: diferentes (ex.: cada teste com seu SQLite em memória) nunca
+#: compartilhem o cache; em produção há um único engine e o cache vale.
+#: TTL lido a cada chamada p/ o teste poder encurtá-lo sem reiniciar.
+STATS_CACHE_TTL_SECONDS = 30
+_stats_cache: dict = {}
+_stats_cache_lock = threading.Lock()
+
+
+def _stats_cache_get(db: Session, tenant_id: str) -> "StatsResponse | None":
+    with _stats_cache_lock:
+        entry = _stats_cache.get((tenant_id, db.get_bind()))
+    if entry is None:
+        return None
+    cached_at, response = entry
+    if time.monotonic() - cached_at > STATS_CACHE_TTL_SECONDS:
+        return None
+    return response
+
+
+def _stats_cache_set(db: Session, tenant_id: str, response: "StatsResponse") -> None:
+    with _stats_cache_lock:
+        if len(_stats_cache) > 128:
+            _stats_cache.clear()
+        _stats_cache[(tenant_id, db.get_bind())] = (time.monotonic(), response)
 
 #: config/niches.yaml do repo (caminho absoluto: a API não depende do CWD).
 _NICHES_PATH = Path(__file__).resolve().parents[3] / "config" / "niches.yaml"
@@ -240,7 +269,13 @@ def get_stats(
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> StatsResponse:
-    """Return aggregated platform metrics (só do tenant do usuário — M3)."""
+    """Return aggregated platform metrics (só do tenant do usuário — M3).
+
+    E5: resposta em cache por tenant por 30 s (os counts varrem 6 tabelas).
+    """
+    cached = _stats_cache_get(db, user.tenant_id)
+    if cached is not None:
+        return cached
     total_runs = (
         db.scalar(
             select(func.count(PipelineRun.id)).where(
@@ -297,7 +332,7 @@ def get_stats(
     ).all()
     pubs_dict = {str(platform): count for platform, count in pub_by_platform_rows}
 
-    return StatsResponse(
+    response = StatsResponse(
         total_runs=total_runs,
         total_videos=total_videos,
         total_scripts=total_scripts,
@@ -306,6 +341,8 @@ def get_stats(
         failed_runs=failed_runs,
         publications_by_platform=pubs_dict,
     )
+    _stats_cache_set(db, user.tenant_id, response)
+    return response
 
 
 @router.get("/runs", response_model=List[PipelineRunSchema])
