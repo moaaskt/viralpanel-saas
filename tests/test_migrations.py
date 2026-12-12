@@ -19,7 +19,7 @@ from viralpanel import models  # noqa: F401
 from viralpanel.database import Base
 
 SAFE_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "postgres"}
-KNOWN_TABLES = {"source_videos", "scripts", "assets", "publications", "runs"}
+KNOWN_TABLES = {"source_videos", "scripts", "assets", "publications", "runs", "tenants", "users"}
 
 
 def is_ci() -> bool:
@@ -168,7 +168,10 @@ def test_alembic_env_connection_injection(alembic_config_sqlite):
     with engine.connect() as conn:
         inspector = inspect(conn)
         tables = set(inspector.get_table_names())
-        assert KNOWN_TABLES.issubset(tables)
+        # Na 001 só existem as 5 tabelas originais (tenants/users chegam na 004).
+        assert {"source_videos", "scripts", "assets", "publications", "runs"}.issubset(
+            tables
+        )
         mc = MigrationContext.configure(conn)
         assert mc.get_current_revision() == "001"
 
@@ -205,7 +208,7 @@ def test_migration_002_upgrade_and_downgrade(alembic_config_sqlite):
 
 
 def test_upgrade_clean_database_to_head(alembic_config_sqlite):
-    """Verify clean database upgrades straight to head (003) with all 5 tables and 002/003 columns."""
+    """Verify clean database upgrades straight to head (004) with all 7 tables and 002/003 columns."""
     cfg, engine = alembic_config_sqlite
 
     with engine.connect() as conn:
@@ -238,7 +241,7 @@ def test_upgrade_clean_database_to_head(alembic_config_sqlite):
         assert "ix_source_videos_claimed_run_id" in sv_indexes
 
         mc = MigrationContext.configure(conn)
-        assert mc.get_current_revision() == "003"
+        assert mc.get_current_revision() == "004"
 
 
 def test_migration_003_upgrade_and_downgrade(alembic_config_sqlite):
@@ -409,7 +412,7 @@ def test_migration_roundtrip_cycle(alembic_config_sqlite):
         assert "reservation_token" in [c["name"] for c in inspector.get_columns("source_videos")]
         assert "lease_expires_at" in [c["name"] for c in inspector.get_columns("source_videos")]
         assert "claimed_run_id" in [c["name"] for c in inspector.get_columns("source_videos")]
-        assert MigrationContext.configure(conn).get_current_revision() == "003"
+        assert MigrationContext.configure(conn).get_current_revision() == "004"
 
 
 def test_schema_no_drift_compare_metadata(alembic_config_sqlite):

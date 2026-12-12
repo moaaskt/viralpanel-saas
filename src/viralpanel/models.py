@@ -15,6 +15,40 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+#: Tenant padrão da implantação de dono único (Zunto): as linhas
+#: existentes recebem este tenant_id na migration 004 (M3).
+DEFAULT_TENANT_ID = "tenant-default"
+
+
+class Tenant(Base):
+    """Um cliente do SaaS (M3): isola canais, runs e publicações."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    users: Mapped[list["User"]] = relationship(back_populates="tenant")
+
+
+class User(Base):
+    """Usuário do painel (S1/M3): login por e-mail/senha, papel owner/viewer."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("tenants.id"), nullable=False, index=True
+    )
+    email: Mapped[str] = mapped_column(String(256), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), default="viewer", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    tenant: Mapped["Tenant"] = relationship(back_populates="users")
+
+
 class SourceVideo(Base):
     __tablename__ = "source_videos"
 
@@ -29,6 +63,7 @@ class SourceVideo(Base):
     reservation_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     claimed_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
     scripts: Mapped[list["Script"]] = relationship(back_populates="source_video")
 
@@ -44,6 +79,7 @@ class Script(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     metadata_json: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
     source_video: Mapped["SourceVideo"] = relationship(back_populates="scripts")
     assets: Mapped[list["Asset"]] = relationship(back_populates="script")
@@ -60,6 +96,7 @@ class Asset(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     status: Mapped[str] = mapped_column(String(32), default="active", server_default="active", index=True)
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
     script: Mapped["Script"] = relationship(back_populates="assets")
     publications: Mapped[list["Publication"]] = relationship(back_populates="asset")
@@ -75,6 +112,7 @@ class Publication(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     url: Mapped[str | None] = mapped_column(String(512))
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
     asset: Mapped["Asset"] = relationship(back_populates="publications")
 
@@ -89,3 +127,4 @@ class PipelineRun(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     duration_seconds: Mapped[float | None] = mapped_column(Float)
     run_metadata: Mapped[dict | None] = mapped_column(JSON)
+    tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
