@@ -268,7 +268,8 @@ class GeminiScriptWriter(ScriptWriter):
 
 
 # =============================================================================
-# 2. Provedor Groq Cloud (Llama 3.3 70B Versatile)
+# 2. Provedor Groq Cloud (openai/gpt-oss-120b — substituto do
+#    llama-3.3-70b-versatile, aposentado pela Groq em 16/08/2026)
 # =============================================================================
 class GroqScriptWriter(ScriptWriter):
     ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
@@ -284,7 +285,7 @@ class GroqScriptWriter(ScriptWriter):
         self.api_key = api_key or settings.groq_api_key
         if not self.api_key:
             raise ValueError("GROQ_API_KEY ausente. Defina a variável no ambiente/.env ou passe api_key.")
-        self.model = model or settings.groq_model or "llama-3.3-70b-versatile"
+        self.model = model or settings.groq_model or "openai/gpt-oss-120b"
         self.timeout = timeout
         self.max_retries = max_retries
 

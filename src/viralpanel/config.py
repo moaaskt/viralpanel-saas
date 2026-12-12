@@ -35,7 +35,12 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash"
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
     groq_api_key: str | None = None
-    groq_model: str = "llama-3.3-70b-versatile"
+    # Groq (12/12/2026): llama-3.3-70b-versatile foi aposentado pela Groq
+    # em 16/08/2026 (HTTP 404 model_not_found) e o substituto recomendado
+    # é openai/gpt-oss-120b — verificado ao vivo nesta fase. O .env do
+    # Moacir já trazia GROQ_MODEL=openai/gpt-oss-120b; o padrão do código
+    # agora é o mesmo, para não quebrar em silêncio sem a variável.
+    groq_model: str = "openai/gpt-oss-120b"
     openrouter_api_key: str | None = None
     openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
     whisper_model: str = "small"
