@@ -1,6 +1,7 @@
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -605,3 +606,38 @@ def trigger_daily_pipeline(
             except Exception:  # noqa: BLE001 - liberar a trava não pode mascarar o erro
                 logger.warning("Falha ao liberar trava diária %s", key)
         raise
+
+
+def _niches_config_path() -> Path:
+    """Caminho padrão de config/niches.yaml a partir da raiz do repo."""
+    return Path(__file__).resolve().parents[2] / "config" / "niches.yaml"
+
+
+@celery_app.task(
+    name="viralpanel.tasks.dispatch_daily_pipelines",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    max_retries=3,
+)
+def dispatch_daily_pipelines(
+    run_date: str | None = None,
+    niches_path: str | Path | None = None,
+) -> dict:
+    """Despachante do Beat (B5): enfileira uma run por nicho ativo.
+
+    Lê os nichos de ``config/niches.yaml`` (enquanto M1 — entidade Canal —
+    não existe) e dispara ``trigger_daily_pipeline`` uma vez por nicho, no
+    mesmo ``run_date``. Cada nicho tem sua própria trava diária
+    (``daily:<data>:<nicho>``), então as runs não colidem entre si.
+    """
+    from viralpanel.niches import load_niches
+
+    day = run_date or today_local().isoformat()
+    niches = load_niches(niches_path or _niches_config_path())
+    dispatched: list[dict] = []
+    for niche in niches:
+        task = trigger_daily_pipeline.delay(run_date=day, niche=niche.id)
+        dispatched.append({"niche": niche.id, "task_id": str(task.id)})
+        logger.info("Despachada run diária do nicho %s (task %s)", niche.id, task.id)
+    return {"status": "dispatched", "run_date": day, "niches": dispatched}

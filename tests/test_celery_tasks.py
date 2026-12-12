@@ -16,8 +16,12 @@ from viralpanel.tasks import _run_pipeline, build_default_services, trigger_dail
 
 
 def test_beat_schedule_and_timezone():
-    entry = celery_app.conf.beat_schedule["daily-pipeline-trigger"]
+    # B5: o Beat dispara só o despachante por nicho (01:00); a entrada única
+    # sem nicho foi removida.
+    entry = celery_app.conf.beat_schedule["daily-pipelines-dispatch"]
+    assert "daily-pipeline-trigger" not in celery_app.conf.beat_schedule
     assert celery_app.conf.timezone == "America/Sao_Paulo"
+    assert entry["task"] == "viralpanel.tasks.dispatch_daily_pipelines"
     assert entry["schedule"].hour == {1} and entry["schedule"].minute == {0}
     assert celery_app.conf.task_acks_late is True
 
