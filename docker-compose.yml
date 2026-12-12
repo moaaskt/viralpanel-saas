@@ -29,10 +29,12 @@ services:
       retries: 10
     networks: [viralpanel_net]
 
-  celery_worker:
+  # E1: um worker por fila — a renderização longa nunca atrasa a
+  # publicação (fila publish dedicada) nem o despacho (discovery).
+  celery_worker_discovery:
     env_file: .env
     build: .
-    command: celery -A viralpanel.celery_app worker --loglevel=info
+    command: celery -A viralpanel.celery_app worker --loglevel=info -Q discovery --concurrency=2
     environment: &app_env
       DATABASE_URL: postgresql+psycopg2://viraluser:viralpass@postgres:5432/viralpanel
       REDIS_URL: redis://redis:6379/0
@@ -45,6 +47,30 @@ services:
       - ./assets:/app/assets
       - ./cookies:/app/cookies
       - ./storage:/app/storage
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [viralpanel_net]
+
+  celery_worker_render:
+    env_file: .env
+    build: .
+    # E1: render é pesado (Whisper em CPU + FFmpeg); 1 tarefa por vez.
+    command: celery -A viralpanel.celery_app worker --loglevel=info -Q render --concurrency=1
+    environment: *app_env
+    volumes: *app_volumes
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [viralpanel_net]
+
+  celery_worker_publish:
+    env_file: .env
+    build: .
+    # E1: fila publish tem hora marcada — worker dedicado, sempre livre.
+    command: celery -A viralpanel.celery_app worker --loglevel=info -Q publish --concurrency=2
+    environment: *app_env
+    volumes: *app_volumes
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
