@@ -721,6 +721,10 @@ class SubtitleJobConfig:
     # Cor de destaque da legenda (palavra-chave). Padrão v8 do Zunto: #FFD400.
     # No SaaS, vem do nicho escolhido (config/niches.yaml, cor_da_legenda).
     highlight_color: str = "#FFD400"
+    # Cores do texto e da caixa da legenda (B2, por nicho). Padrão v8:
+    # texto branco #FFFFFF, caixa preta #000000.
+    text_color: str = "#FFFFFF"
+    background_color: str = "#000000"
 
     def __post_init__(self) -> None:
         if self.resolved_font is not None:
@@ -747,8 +751,11 @@ def build_ass_header(config: SubtitleJobConfig | None = None) -> str:
     # PADRÃO v8 DA ABELHA (11/12): texto base BRANCO #FFFFFF,
     # palavra de destaque na cor do nicho (#FFD400 no Zunto), caixa preta #000000 SÓLIDA
     # (sem transparência), sem sombra e sem contorno extra, alinhada à esquerda.
-    primary_color = hex_to_ass_color(ZuntoPalette.PURE_WHITE)           # &H00FFFFFF&
-    box_color = hex_to_ass_color(ZuntoPalette.PURE_BLACK, alpha_hex=_SUBTITLE_BOX_ALPHA_HEX)  # &H00000000&
+    # B2: texto e caixa vêm do nicho (NicheLegenda); sem nicho, valem os v8.
+    text_hex = config.text_color if config else ZuntoPalette.PURE_WHITE
+    bg_hex = config.background_color if config else ZuntoPalette.PURE_BLACK
+    primary_color = hex_to_ass_color(text_hex)           # &H00FFFFFF&
+    box_color = hex_to_ass_color(bg_hex, alpha_hex=_SUBTITLE_BOX_ALPHA_HEX)  # &H00000000&
     highlight_hex = config.highlight_color if config else ZuntoPalette.MASTER_YELLOW
     secondary_color = hex_to_ass_color(highlight_hex)      # cor de destaque do nicho
 

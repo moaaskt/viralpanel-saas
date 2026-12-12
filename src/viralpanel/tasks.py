@@ -182,6 +182,8 @@ def build_default_services(
             layout=_resolve_studio_layout(),
             layout_fallback=_resolve_studio_layout_fallback(),
             highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
+            # B2: avatar e legenda do nicho ligados à esteira.
+            niche=niche_obj,
         )
         if stop_after == "production":
             return (discovery, scripting, studio, None, None)
@@ -218,6 +220,8 @@ def build_default_services(
         layout=_resolve_studio_layout(),
         layout_fallback=_resolve_studio_layout_fallback(),
         highlight_color=niche_obj.cor_da_legenda if niche_obj else None,
+        # B2: avatar e legenda do nicho ligados à esteira.
+        niche=niche_obj,
     )
     if stop_after == "production":
         return (discovery, scripting, studio, None, None)
