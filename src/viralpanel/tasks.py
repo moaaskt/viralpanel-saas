@@ -539,6 +539,8 @@ def trigger_daily_pipeline(
         if run is not None:
             run.status = "running"
             run.error_message = None
+            if niche is not None:
+                run.niche = niche
             db.commit()
         else:
             init_meta = {"run_date": run_date, HEARTBEAT_KEY: datetime.now(timezone.utc).isoformat()}
@@ -548,7 +550,7 @@ def trigger_daily_pipeline(
                 init_meta["stop_after"] = stop_after
             if req_id:
                 init_meta["celery_task_id"] = req_id
-            run = PipelineRun(stage="init", status="running", run_metadata=init_meta)
+            run = PipelineRun(stage="init", status="running", run_metadata=init_meta, niche=niche)
             db.add(run)
             db.commit()
 

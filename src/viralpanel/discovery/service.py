@@ -153,6 +153,8 @@ class DiscoveryService:
                     score=score,
                     collected_at=ref_now,
                     status="pending",
+                    # B1: o nicho da coleta; sem nicho, fica NULL (legado).
+                    niche=self.niche.id if self.niche is not None else None,
                 )
                 db.add(record)
                 persisted_map[norm_url] = record
@@ -170,12 +172,29 @@ class DiscoveryService:
         db: Session,
         lease_seconds: int = 900,
         run_id: str | None = None,
+        niche: "str | None" = None,
     ) -> SourceVideo | None:
+        """Melhor candidato pendente do nicho (B1).
+
+        O nicho efetivo é o parâmetro, o nicho do serviço ou o padrão
+        "curiosidades" (o Zunto). Vídeos sem nicho (NULL, coletados antes
+        da coluna existir) só são elegíveis para o nicho padrão — um vídeo
+        de outro nicho nunca é entregue a esta run.
+        """
+        from viralpanel.niches import DEFAULT_NICHE_ID
+
+        effective_niche = niche or (self.niche.id if self.niche is not None else None)
+        if effective_niche is None:
+            effective_niche = DEFAULT_NICHE_ID
+        niche_predicate = (SourceVideo.niche == effective_niche) | (
+            (SourceVideo.niche.is_(None)) & (effective_niche == DEFAULT_NICHE_ID)
+        )
         now = datetime.now(timezone.utc)
         stmt = (
             select(SourceVideo)
             .where(
                 SourceVideo.score > 0.0,
+                niche_predicate,
                 (SourceVideo.status == "pending")
                 | (
                     (SourceVideo.status == "analyzing")
