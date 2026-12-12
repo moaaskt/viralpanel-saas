@@ -11,6 +11,7 @@ import redis
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from viralpanel.api.auth import get_current_user, require_owner
 from viralpanel.api.schemas import (
     AssetSchema,
     HealthResponse,
@@ -40,7 +41,13 @@ from viralpanel.publishing.service import PublishingService
 from viralpanel.telegram.client import MockTelegramClient, TelegramClient
 from viralpanel.telegram.service import SupervisionService
 
+#: Rotas protegidas por sessão (S1): tudo aqui exige usuário autenticado;
+#: a dependência é aplicada no include_router em api/app.py.
 router = APIRouter()
+
+#: Rotas públicas: /health (monitoramento) e o webhook do Telegram, que
+#: tem o próprio segredo (X-Telegram-Bot-Api-Secret-Token, fail-closed).
+public_router = APIRouter()
 
 #: Ordenações aceitas por lista (nome -> colunas; a primeira é a
 #: principal, as demais são desempates fixos decrescentes).
@@ -157,7 +164,7 @@ def _build_webhook_supervision(settings) -> tuple[SupervisionService, object]:
 
 
 
-@router.get("/health", response_model=HealthResponse)
+@public_router.get("/health", response_model=HealthResponse)
 def get_health(db: Session = Depends(get_db_session)) -> HealthResponse:
     """Return system health status."""
     db_status = "connected"
@@ -288,7 +295,11 @@ def get_niche_api(niche_id: str) -> NicheSchema:
     return _niche_to_schema(niche)
 
 
-@router.post("/runs/trigger", response_model=TriggerResponse)
+@router.post(
+    "/runs/trigger",
+    response_model=TriggerResponse,
+    dependencies=[Depends(require_owner)],
+)
 def trigger_pipeline(
     body: Optional[TriggerPipelineRequest] = None,
     db: Session = Depends(get_db_session),
@@ -473,7 +484,7 @@ def list_assets(
     return rows
 
 
-@router.post("/telegram/webhook")
+@public_router.post("/telegram/webhook")
 async def telegram_webhook(
     request: Request,
     db: Session = Depends(get_db_session),

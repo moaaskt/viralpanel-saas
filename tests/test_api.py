@@ -42,6 +42,10 @@ def fixture_client(db_session):
 
     app.dependency_overrides[get_db_session] = override_get_db
     with TestClient(app) as test_client:
+        # S1: a API exige sessão; os testes logam como owner.
+        from tests.auth_helpers import authed_client
+
+        authed_client(test_client, db_session)
         yield test_client
 
 

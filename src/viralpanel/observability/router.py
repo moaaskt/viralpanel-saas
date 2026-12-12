@@ -11,6 +11,7 @@ import redis
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from viralpanel.api.auth import require_owner
 from viralpanel.api.schemas import PublicationSchema
 from viralpanel.celery_app import celery_app
 from viralpanel.config import get_settings
@@ -150,7 +151,11 @@ def get_failures(
     return items
 
 
-@router.post("/runs/{run_id}/retry", response_model=RetryRunResponse)
+@router.post(
+    "/runs/{run_id}/retry",
+    response_model=RetryRunResponse,
+    dependencies=[Depends(require_owner)],
+)
 def retry_run(
     run_id: str,
     origin: str = RETRY_ORIGIN_QUERY_PARAM,
@@ -177,7 +182,9 @@ def retry_run(
 
 
 @router.post(
-    "/publications/{publication_id}/retry", response_model=PublicationSchema
+    "/publications/{publication_id}/retry",
+    response_model=PublicationSchema,
+    dependencies=[Depends(require_owner)],
 )
 def retry_publication(
     publication_id: str,
