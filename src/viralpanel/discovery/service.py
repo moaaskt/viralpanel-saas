@@ -132,10 +132,16 @@ class DiscoveryService:
         for item in scraped_items:
             norm_url = normalize_tiktok_url(item.url, default_author=item.author)
             score = calculate_viral_score(item, config=self.scoring_config, now=ref_now)
-            existing = persisted_map.get(norm_url)
+            # Dedupe por (url, nicho) (009): a mesma URL pode existir noutro
+            # nicho; dentro deste nicho, atualiza o registro existente.
+            niche_id = self.niche.id if self.niche is not None else None
+            existing = persisted_map.get((norm_url, niche_id))
             if existing is None:
                 existing = db.scalar(
-                    select(SourceVideo).where((SourceVideo.url == item.url) | (SourceVideo.url == norm_url))
+                    select(SourceVideo).where(
+                        (SourceVideo.url == item.url) | (SourceVideo.url == norm_url),
+                        SourceVideo.niche == niche_id,
+                    )
                 )
             if existing is not None:
                 existing.url = norm_url
@@ -143,7 +149,7 @@ class DiscoveryService:
                 existing.metrics = item.to_metrics_dict()
                 existing.score = score
                 existing.collected_at = ref_now
-                persisted_map[norm_url] = existing
+                persisted_map[(norm_url, niche_id)] = existing
             else:
                 record = SourceVideo(
                     platform=item.platform,
@@ -154,10 +160,10 @@ class DiscoveryService:
                     collected_at=ref_now,
                     status="pending",
                     # B1: o nicho da coleta; sem nicho, fica NULL (legado).
-                    niche=self.niche.id if self.niche is not None else None,
+                    niche=niche_id,
                 )
                 db.add(record)
-                persisted_map[norm_url] = record
+                persisted_map[(norm_url, niche_id)] = record
 
         db.commit()
         persisted = list(persisted_map.values())

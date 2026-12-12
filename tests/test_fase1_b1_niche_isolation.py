@@ -116,6 +116,6 @@ def test_migration_004_adiciona_coluna_niche(tmp_path):
     ctx = MigrationContext.configure(eng.connect())
     assert ctx.get_current_revision() == "004"
     script = ScriptDirectory.from_config(cfg)
-    # Pós-merge das fases 2-3, a cabeça é 008; 004 continua sendo a
-    # migration que cria a coluna niche (ver upgrade acima).
-    assert script.get_current_head() == "008"
+    # Pós-merge das fases 2-3 e migration 009, a cabeça é 009; 004
+    # continua sendo a migration que cria a coluna niche (ver upgrade).
+    assert script.get_current_head() == "009"

@@ -241,7 +241,7 @@ def test_upgrade_clean_database_to_head(alembic_config_sqlite):
         assert "ix_source_videos_claimed_run_id" in sv_indexes
 
         mc = MigrationContext.configure(conn)
-        assert mc.get_current_revision() == "008"
+        assert mc.get_current_revision() == "009"
 
 
 def test_migration_003_upgrade_and_downgrade(alembic_config_sqlite):
@@ -412,7 +412,7 @@ def test_migration_roundtrip_cycle(alembic_config_sqlite):
         assert "reservation_token" in [c["name"] for c in inspector.get_columns("source_videos")]
         assert "lease_expires_at" in [c["name"] for c in inspector.get_columns("source_videos")]
         assert "claimed_run_id" in [c["name"] for c in inspector.get_columns("source_videos")]
-        assert MigrationContext.configure(conn).get_current_revision() == "008"
+        assert MigrationContext.configure(conn).get_current_revision() == "009"
 
 
 def test_schema_no_drift_compare_metadata(alembic_config_sqlite):

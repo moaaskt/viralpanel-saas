@@ -155,10 +155,15 @@ class NicheRecord(Base):
 
 class SourceVideo(Base):
     __tablename__ = "source_videos"
+    # Unicidade composta (009): a mesma URL pode existir em nichos
+    # diferentes; dentro de um nicho, cada URL aparece uma só vez.
+    __table_args__ = (
+        UniqueConstraint("url", "niche", name="uq_source_videos_url_niche"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     platform: Mapped[str] = mapped_column(String(32), default="tiktok")
-    url: Mapped[str] = mapped_column(String(512), unique=True)
+    url: Mapped[str] = mapped_column(String(512))
     author: Mapped[str | None] = mapped_column(String(128))
     metrics: Mapped[dict | None] = mapped_column(JSON)
     score: Mapped[float | None] = mapped_column(Float, index=True)
