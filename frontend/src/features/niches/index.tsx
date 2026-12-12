@@ -6,13 +6,17 @@ import {
   Layers,
   Loader2,
   Mic,
+  Pencil,
   Play,
+  Plus,
   RefreshCw,
   Search,
   Sparkles,
   Star,
+  Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ViralHeader } from '@/components/layout/viral-header'
 import { Main } from '@/components/layout/main'
 import {
@@ -36,10 +40,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   fetchHealth,
   fetchNiches,
+  deleteNiche,
   triggerPipeline,
   type HealthResponse,
   type Niche,
 } from '@/services/api'
+import { NicheFormDialog } from './niche-form-dialog'
 
 const ZUNTO_NICHE_ID = 'curiosidades'
 
@@ -55,6 +61,11 @@ export function NichesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [triggering, setTriggering] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [formNiche, setFormNiche] = useState<Niche | null>(null)
+  const [formNonce, setFormNonce] = useState(0)
+  const [deleteTarget, setDeleteTarget] = useState<Niche | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const selected = niches.find((n) => n.id === selectedId) ?? null
 
@@ -105,6 +116,35 @@ export function NichesPage() {
     }
   }
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      await deleteNiche(deleteTarget.id)
+      toast.success(`Nicho ${deleteTarget.display_name} excluído.`)
+      setDeleteTarget(null)
+      void loadData()
+    } catch (err: unknown) {
+      toast.error(`Falha ao excluir o nicho ${deleteTarget.display_name}`, {
+        description: err instanceof Error ? err.message : undefined,
+      })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const openCreateForm = () => {
+    setFormNiche(null)
+    setFormNonce((n) => n + 1)
+    setFormOpen(true)
+  }
+
+  const openEditForm = (niche: Niche) => {
+    setFormNiche(niche)
+    setFormNonce((n) => n + 1)
+    setFormOpen(true)
+  }
+
   return (
     <>
       <ViralHeader
@@ -116,6 +156,16 @@ export function NichesPage() {
       />
 
       <Main className='flex flex-col gap-6 p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full'>
+        <div className='flex items-center justify-end'>
+          <Button
+            onClick={openCreateForm}
+            size='sm'
+            className='gap-1.5 text-xs h-8 font-medium'
+          >
+            <Plus className='size-3.5' />
+            Novo nicho
+          </Button>
+        </div>
         {loading ? (
           <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3' aria-busy='true'>
             {Array.from({ length: 6 }).map((_, i) => (
@@ -162,7 +212,8 @@ export function NichesPage() {
                 Nenhum nicho cadastrado.
               </p>
               <p className='text-xs text-muted-foreground mt-0.5'>
-                Os nichos são definidos em config/niches.yaml no back-end.
+                Crie um nicho pelo botão “Novo nicho” acima — ele já pode
+                disparar a esteira sem editar arquivo nem reiniciar a API.
               </p>
             </CardContent>
           </Card>
@@ -195,12 +246,36 @@ export function NichesPage() {
                         <h3 className='text-base font-bold text-foreground'>
                           {niche.display_name}
                         </h3>
-                        {zunto && (
-                          <Badge className='gap-1 bg-amber-500 text-white hover:bg-amber-500 dark:bg-amber-600 dark:hover:bg-amber-600 shrink-0'>
-                            <Star className='size-3' />
-                            Padrão / Zunto
-                          </Badge>
-                        )}
+                        <div className='flex items-center gap-1 shrink-0'>
+                          <button
+                            type='button'
+                            aria-label={`Editar nicho ${niche.display_name}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              openEditForm(niche)
+                            }}
+                            className='p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors'
+                          >
+                            <Pencil className='size-3.5' />
+                          </button>
+                          <button
+                            type='button'
+                            aria-label={`Excluir nicho ${niche.display_name}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setDeleteTarget(niche)
+                            }}
+                            className='p-1.5 rounded-md text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors'
+                          >
+                            <Trash2 className='size-3.5' />
+                          </button>
+                          {zunto && (
+                            <Badge className='gap-1 bg-amber-500 text-white hover:bg-amber-500 dark:bg-amber-600 dark:hover:bg-amber-600 shrink-0'>
+                              <Star className='size-3' />
+                              Padrão / Zunto
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                       {isSelected && (
                         <p className='text-[11px] font-semibold text-primary mt-0.5 flex items-center gap-1'>
@@ -456,6 +531,28 @@ export function NichesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Formulário criar/editar nicho (M4) */}
+      <NicheFormDialog
+        key={`${formNonce}-${formNiche?.id ?? 'new'}`}
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        niche={formNiche}
+        onSaved={() => void loadData()}
+      />
+
+      {/* Confirmação de exclusão de nicho (M4) */}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title={`Excluir o nicho ${deleteTarget?.display_name ?? ''}?`}
+        desc='O nicho some da lista. Nichos do YAML padrão não podem ser excluídos por aqui — só os criados na tela.'
+        confirmText={deleting ? 'Excluindo…' : 'Excluir nicho'}
+        destructive
+        handleConfirm={() => void handleConfirmDelete()}
+      />
     </>
   )
 }
