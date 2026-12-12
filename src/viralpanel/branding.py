@@ -29,10 +29,10 @@ class ZuntoPalette:
 
     DEEP_BLACK: Final[str] = "#0A0A0A"     # Preto profundo (fundo, caixas opacas)
     IMPACT_YELLOW: Final[str] = "#FACC15"  # Amarelo de alto impacto (destaques, bordas, ênfases)
-    PURE_WHITE: Final[str] = "#FFFFFF"     # Branco puro (texto primário, legendas)
+    PURE_WHITE: Final[str] = "#FFFFFF"     # Branco puro (texto primário)
     DARK_NEUTRAL: Final[str] = "#1A1A1A"   # Cinza escuro neutro (cards, detalhes secundários)
-    PURE_BLACK: Final[str] = "#000000"     # Preto puro (caixa de legenda do padrão v8 da abelha, 11/12)
-    MASTER_YELLOW: Final[str] = "#FFD400"  # Amarelo do padrão v8 da abelha, 11/12 (legendas, borda do avatar)
+    PURE_BLACK: Final[str] = "#000000"     # Preto puro (contorno da legenda no padrão 12/12)
+    MASTER_YELLOW: Final[str] = "#FFD400"  # Amarelo do padrão do Zunto (legendas, borda do avatar)
 
 
 @dataclass(frozen=True)
@@ -41,20 +41,17 @@ class ZuntoTypography:
 
     PRIMARY_FONT: Final[str] = "Montserrat"
     FALLBACK_FONT: Final[str] = "DejaVu Sans"
-    # PADRÃO v8 DA ABELHA (aprovado pelo Moacir 11/12, via Coragem; substitui
-    # 06:27, 06:40 e o padrão do tubarão de 50px/3 linhas): legenda 44px,
-    # máx 2 linhas, caixa preta à esquerda x=40-640 (texto 40-640, ~600px),
-    # texto BRANCO com palavra-chave AMARELA, um cartão por frase.
-    # A fonte 44px foi necessária porque a 46px o cartão 2 da abelha
-    # ("Cientistas de Cambridge provaram isso usando água com açúcar") não
-    # cabia em 2 linhas nem com a caixa em 600px (medido no render libass).
-    # A fonte padrão (44px) é maior que o piso (42px): se um trecho não couber
-    # em 2 linhas, a fonte pode cair até 42px — nunca abaixo disso; se nem assim
-    # couber, o trecho é dividido em dois cartões.
-    SUBTITLE_FONT_SIZE: Final[int] = 44
+    # PADRÃO DO ZUNTO (12/12, decisão do Moacir — substitui o v8 da abelha
+    # de 11/12): legenda 58px, máx 2 linhas, SEM caixa preta — texto na cor
+    # do nicho (amarelo #FFD400 no Zunto) com borda preta 8, alinhado à
+    # direita junto do avatar (MarginR 360, base y=1660). Um cartão por
+    # frase; a fonte pode cair até o piso (42px) se um trecho não couber
+    # em 2 linhas — nunca abaixo disso; se nem assim couber, o trecho é
+    # dividido em dois cartões.
+    SUBTITLE_FONT_SIZE: Final[int] = 58
     SUBTITLE_MIN_FONT_SIZE: Final[int] = 42
     TITLE_FONT_SIZE: Final[int] = 84
-    SUBTITLE_MAX_CHARS_PER_LINE: Final[int] = 30  # típico 28–32 conforme o texto a 44px na caixa de 600px; o limite efetivo é a largura medida em pixels
+    SUBTITLE_MAX_CHARS_PER_LINE: Final[int] = 22  # típico 19–22 conforme o texto a 58px na caixa de 680px; o limite efetivo é a largura medida em pixels
     SUBTITLE_MAX_LINES: Final[int] = 2
 
 
@@ -77,40 +74,38 @@ class SafeZones9x16:
 
     # Área segura master TikTok (1080x1920): conteúdo entre x 120-960 e
     # y 240-1248. A borda direita de qualquer legenda não passa de x=960.
-    # Exceções deliberadas (pedido do Moacir, padrão v8 da abelha 11/12): a
-    # base da legenda (y=1570) e o avatar (x 678-940, y 1361-1623) ficam
+    # Exceções deliberadas (pedido do Moacir, padrão do Zunto 12/12): a
+    # base da legenda (y=1660) e o avatar (x 775-940, y 1620-1785) ficam
     # ABAIXO da área segura conservadora, na zona de botões/descrição das
     # redes — o Moacir viu e quer exatamente assim; NÃO subir por conta
     # própria; se alguma rede cobrir, avisar antes de mudar qualquer medida.
-    # O avatar fica embaixo à DIREITA, GRANDE (262px), e a legenda embaixo à
-    # ESQUERDA.
+    # O avatar fica embaixo à DIREITA, PEQUENO (165px, tipo marca d'água),
+    # e a legenda à direita dele, junto do avatar.
     SAFE_ZONE_TOP: Final[int] = 240
     SAFE_ZONE_BOTTOM: Final[int] = 1248
     SAFE_ZONE_RIGHT_EDGE_MAX: Final[int] = 960
 
-    # Zonas calibradas de legendas (padrão v8 da abelha) — caixa preta à
-    # esquerda, texto x=40-640 (~600px), base y=1570, altura máx ~120px
-    # (2 linhas a 44px, medidas no render libass: caixa Y [1466, 1585],
-    # texto Y [1491, 1562] no cartão 2 da abelha). MarginV=350 -> base do
-    # texto em y=1570; caixa opaca (outline 16) em Y ~[1466, 1585] medida no
-    # render (2 linhas), com overhang do outline abaixo da base. Y_MIN/Y_MAX
-    # são os limites nominais da caixa (ver test_branding.py).
-    SUBTITLE_MARGIN_V: Final[int] = 350
-    SUBTITLE_MARGIN_RIGHT: Final[int] = 440
+    # Zonas calibradas de legendas (padrão do Zunto, 12/12 — gato v7):
+    # texto na cor do nicho, borda preta 8, SEM caixa, alinhado à direita
+    # junto do avatar (borda direita x=720, ~55px do avatar), base y=1660,
+    # altura máx ~140px (2 linhas a 58px). MarginV=260 -> base do texto
+    # em y=1660. Y_MIN/Y_MAX são os limites nominais do texto
+    # (ver test_branding.py).
+    SUBTITLE_MARGIN_V: Final[int] = 260
+    SUBTITLE_MARGIN_RIGHT: Final[int] = 360
     SUBTITLE_MARGIN_LEFT: Final[int] = 40
-    SUBTITLE_Y_MIN: Final[int] = 1466
-    SUBTITLE_Y_MAX: Final[int] = 1570
+    SUBTITLE_Y_MIN: Final[int] = 1520
+    SUBTITLE_Y_MAX: Final[int] = 1660
 
-    # Avatar Reaction: fixo, GRANDE 262x262, EMBAIXO à DIREITA — x=678-940,
-    # y=1361-1623, borda 6px #FFD400, circular. Medido no vídeo v8 da abelha:
-    # anel amarelo em x 679-939, y 1360-1621 (a bbox nominal 678-940 /
-    # 1361-1623 cobre o anel com ~1px de folga). Fica à direita da legenda
-    # (que termina em x<=640), com 38px de folga nominal (22px com o outline
-    # de 16px da caixa), e dentro da zona de botões por pedido do Moacir.
-    # Bounding box: X in [678, 940], Y in [1361, 1623].
-    AVATAR_SIZE: Final[int] = 262
-    AVATAR_MARGIN_LEFT: Final[int] = 678
-    AVATAR_MARGIN_TOP: Final[int] = 1361
+    # Avatar Reaction: fixo, PEQUENO 165x165, EMBAIXO à DIREITA — x=775-940,
+    # y=1620-1785, borda 6px #FFD400, circular. Medido no vídeo v7 do gato:
+    # centro em y≈1702-1712 (altura da tigela), borda direita x=940 (fora
+    # do trilho de botões, x>=960). Fica à direita da legenda (que termina
+    # em x<=720), com 55px de folga nominal.
+    # Bounding box: X in [775, 940], Y in [1620, 1785].
+    AVATAR_SIZE: Final[int] = 165
+    AVATAR_MARGIN_LEFT: Final[int] = 775
+    AVATAR_MARGIN_TOP: Final[int] = 1620
 
     # Palco Cinematic Backdrop (foreground + plano de fundo desfocado)
     STAGE_FG_Y_TOP: Final[int] = 240

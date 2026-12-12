@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Tamanho do avatar no layout full_avatar: ocupa o centro da tela (y 340–1220),
-# acima da base da zona de legendas (y 1466–1570, SafeZones9x16) — a legenda
+# acima da base da zona de legendas (y 1520–1660, SafeZones9x16) — a legenda
 # é desenhada por cima do vídeo composto, sobre a parte inferior do avatar.
 FULL_AVATAR_SIZE: int = 880
 
@@ -255,7 +255,7 @@ def build_reaction_filter_complex(
     """Constrói grafo de filtros FFmpeg single-pass adaptativo com fontsdir obrigatório (fail-closed).
 
     ``avatar_x``/``avatar_y`` posicionam o PIP do avatar (B2: por nicho);
-    sem eles, vale o padrão v8 da abelha (x=678, y=1361).
+    sem eles, vale o padrão do Zunto (x=775, y=1620).
     """
     if fonts_dir is None or not str(fonts_dir).strip():
         raise FontResolutionError(
