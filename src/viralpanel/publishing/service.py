@@ -16,6 +16,7 @@ from viralpanel.publishing.base import BasePublisher, MockPublisher, Publication
 from viralpanel.publishing.facebook import FacebookPublisher
 from viralpanel.publishing.instagram import InstagramPublisher
 from viralpanel.publishing.metadata import MetadataGenerator, PostMetadata, with_broll_credits
+from viralpanel.publishing.record import publication_context
 from viralpanel.publishing.tiktok import TikTokPublisher
 from viralpanel.publishing.youtube import YouTubePublisher
 from viralpanel.telegram.notifier import TelegramNotifier
@@ -324,8 +325,6 @@ class PublishingService:
                     final_status = res.status
 
                 now_utc = datetime.now(timezone.utc)
-                # B1: o nicho da publicação vem do vídeo-fonte do roteiro.
-                source_video = getattr(script, "source_video", None)
                 pub_record = Publication(
                     asset_id=asset.id,
                     platform=platform,
@@ -333,9 +332,10 @@ class PublishingService:
                     published_at=now_utc if final_status == "published" else None,
                     url=res.url,
                     status=final_status,
-                    niche=getattr(source_video, "niche", None),
                     # M3: a publicação herda o tenant do asset.
                     tenant_id=getattr(asset, "tenant_id", None),
+                    # E6: contexto gravado (nicho, canal, gancho, voz, avatar).
+                    **publication_context(asset, channel_id),
                 )
                 try:
                     db.add(pub_record)

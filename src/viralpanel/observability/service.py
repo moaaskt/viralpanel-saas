@@ -53,17 +53,23 @@ FAILURES_FETCH_CAP = 500
 def enrich_publication(db: Session, pub: Publication) -> PublicationSchema:
     """PublicationSchema com tema, gancho, voz e avatar da cadeia.
 
-    Mesma regra do ``GET /api/publications``: asset -> script -> metadados.
+    E6: o contexto gravado na publicação (hook, voice, avatar) tem
+    precedência — o histórico fica estável mesmo se o roteiro mudar.
+    Quando a linha é antiga (colunas vazias), cai no enriquecimento
+    pela cadeia Asset -> Script, como antes.
     """
     title = hook = voice = avatar = None
+    hook = pub.hook
+    voice = pub.voice
+    avatar = pub.avatar
     asset = db.get(Asset, pub.asset_id) if pub.asset_id else None
     script = db.get(Script, asset.script_id) if asset and asset.script_id else None
     if script is not None:
         meta = script.metadata_json or {}
         title = meta.get("title")
-        hook = script.hook
-        voice = meta.get("voice")
-        avatar = meta.get("avatar")
+        hook = hook or script.hook
+        voice = voice or meta.get("voice")
+        avatar = avatar or meta.get("avatar")
     return PublicationSchema(
         id=pub.id,
         asset_id=pub.asset_id,
@@ -76,6 +82,8 @@ def enrich_publication(db: Session, pub: Publication) -> PublicationSchema:
         hook=hook,
         voice=voice,
         avatar=avatar,
+        niche=pub.niche,
+        channel_id=pub.channel_id,
     )
 
 

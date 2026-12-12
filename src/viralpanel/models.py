@@ -241,6 +241,12 @@ class Publication(Base):
     niche: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     # M3: tenant dono da publicação.
     tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # E6: contexto gravado na publicação (histórico estável, filtro no
+    # banco): canal, gancho, voz e avatar do vídeo publicado.
+    channel_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    hook: Mapped[str | None] = mapped_column(Text, nullable=True)
+    voice: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    avatar: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
     asset: Mapped["Asset"] = relationship(back_populates="publications")
 

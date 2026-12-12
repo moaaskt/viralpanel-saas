@@ -38,6 +38,40 @@ from viralpanel.models import Asset, Publication, Script, SourceVideo
 logger = logging.getLogger(__name__)
 
 
+def publication_context(asset: Asset, channel_id: str | None = None) -> dict:
+    """Contexto E6 de uma publicação, a partir da cadeia Asset -> Script.
+
+    ``voice``/``avatar`` vêm de ``Script.metadata_json`` (strings, como
+    o backfill grava); ``niche`` do SourceVideo do roteiro; ``hook`` da
+    linha Script. Valores ausentes ficam None — a leitura ainda pode
+    enriquecer pela cadeia (ver ``enrich_publication``).
+    """
+
+    def _as_str(value):
+        return str(value) if value is not None else None
+
+    script = getattr(asset, "script", None)
+    meta = (script.metadata_json or {}) if script is not None else {}
+    source = getattr(script, "source_video", None) if script is not None else None
+    return {
+        "niche": getattr(source, "niche", None),
+        "channel_id": channel_id,
+        "hook": getattr(script, "hook", None),
+        "voice": _as_str(meta.get("voice")),
+        "avatar": _as_str(meta.get("avatar")),
+    }
+
+
+def _fill_missing_context(
+    pub: Publication, asset: Asset, channel_id: str | None
+) -> None:
+    """Preenche o contexto E6 de uma linha existente quando vazio."""
+    ctx = publication_context(asset, channel_id)
+    for field, value in ctx.items():
+        if getattr(pub, field, None) is None and value is not None:
+            setattr(pub, field, value)
+
+
 def find_asset_by_video_path(db: Session, video_path: Path | str) -> Asset | None:
     """Localiza o Asset pelo caminho do arquivo.
 
@@ -64,11 +98,15 @@ def record_publication(
     url: str | None = None,
     published_at: datetime | None = None,
     scheduled_for: datetime | None = None,
+    channel_id: str | None = None,
 ) -> Publication | None:
     """Registra (upsert) uma publicação para ``(asset, platform)``.
 
     Retorna ``None`` se ``asset`` for ``None``. Não dá commit: quem chama
-    decide quando persistir.
+    decide quando persistir. Linhas novas já nascem com o contexto E6
+    (nicho, canal, gancho, voz, avatar); na atualização de uma linha
+    ``scheduled`` -> ``published``/``cancelled``, o contexto é
+    preenchido quando ainda está vazio.
     """
     if asset is None:
         return None
@@ -96,6 +134,7 @@ def record_publication(
             scheduled.status = "published"
             scheduled.url = url or scheduled.url
             scheduled.published_at = published_at
+            _fill_missing_context(scheduled, asset, channel_id)
             db.flush()
             logger.info(
                 "Publicação %s/%s atualizada de scheduled para published (%s).",
@@ -110,6 +149,7 @@ def record_publication(
         if scheduled is not None:
             scheduled.status = "cancelled"
             scheduled.url = url or scheduled.url
+            _fill_missing_context(scheduled, asset, channel_id)
             db.flush()
             logger.info(
                 "Publicação %s/%s atualizada de scheduled para cancelled (%s).",
@@ -128,6 +168,8 @@ def record_publication(
         status=status,
         # M3: a publicação herda o tenant do asset.
         tenant_id=getattr(asset, "tenant_id", None),
+        # E6: contexto gravado na publicação.
+        **publication_context(asset, channel_id),
     )
     db.add(pub)
     db.flush()

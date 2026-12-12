@@ -87,6 +87,9 @@ class PublicationSchema(BaseModel):
     hook: Optional[str] = None
     voice: Optional[str] = None
     avatar: Optional[str] = None
+    # E6: contexto gravado na publicação (filtro no banco).
+    niche: Optional[str] = None
+    channel_id: Optional[str] = None
 
 
 class TriggerResponse(BaseModel):

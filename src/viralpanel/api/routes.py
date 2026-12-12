@@ -988,6 +988,8 @@ def list_publications(
     asset_id: Optional[str] = Query(None),
     platform: Optional[str] = Query(None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
+    niche: Optional[str] = Query(None),
+    channel_id: Optional[str] = Query(None),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     page: int | None = Query(default=None, ge=1),
@@ -999,9 +1001,10 @@ def list_publications(
 ) -> List[PublicationSchema]:
     """List publications and schedules (só do tenant do usuário — M3).
 
-    Enriquece cada linha com tema, gancho, voz e avatar da cadeia
-    Asset -> Script, para a tela de Publicações espelhar o histórico
-    real (inclusive vídeos postados fora do pipeline, via backfill).
+    E6: filtros por nicho e canal rodam no banco (colunas gravadas na
+    publicação), com paginação. O enriquecimento (tema, gancho, voz e
+    avatar) prefere o contexto gravado; a cadeia Asset -> Script só é
+    usada quando a linha é antiga.
     O total vai no header ``X-Total-Count``.
     """
     list_query = resolve_list_query(
@@ -1021,6 +1024,10 @@ def list_publications(
         stmt = stmt.where(Publication.platform == platform)
     if status_filter:
         stmt = stmt.where(Publication.status == status_filter)
+    if niche:
+        stmt = stmt.where(Publication.niche == niche)
+    if channel_id:
+        stmt = stmt.where(Publication.channel_id == channel_id)
     rows, total = apply_list_query(db, stmt, list_query)
     response.headers[TOTAL_COUNT_HEADER] = str(total)
     return [enrich_publication(db, pub) for pub in rows]
