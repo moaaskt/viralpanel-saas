@@ -14,6 +14,12 @@ Sem --dry-run, publica imediatamente (o publisher recusa scheduled_for
 futuro por design; o agendamento é feito pelo cron que chama este script
 no horário do slot). O publisher renova o access token sozinho quando
 expirado. Resultado em JSON no stdout; log em JSON no arquivo --log.
+
+X4: o caminho suportado para o dispatch agendado é a task do Celery
+``viralpanel.tasks.publish_tiktok_slot`` (fila ``publish``) com ``eta`` —
+use ``--enqueue-at <ISO 8601>`` para enfileirar em vez de publicar
+agora. O script direto continua valendo para vídeos avulsos (sem asset
+no banco).
 """
 
 from __future__ import annotations
@@ -89,6 +95,14 @@ def main() -> int:
     parser.add_argument("--hashtags", default="", help="Separadas por vírgula, sem #.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--log", default="", help="Arquivo JSON para gravar o resultado.")
+    parser.add_argument(
+        "--enqueue-at",
+        default="",
+        help="ISO 8601 (ex.: 2026-12-12T19:00:00-03:00): enfileira a task "
+        "viralpanel.tasks.publish_tiktok_slot no Celery (fila publish) "
+        "para esse horário, em vez de publicar agora. Exige que o vídeo "
+        "tenha asset no banco (produzido pelo pipeline).",
+    )
     args = parser.parse_args()
 
     video = Path(args.video)
@@ -98,6 +112,30 @@ def main() -> int:
             result.update({"success": False, "error": f"Arquivo não encontrado: {video}"})
             print(json.dumps(result, ensure_ascii=False))
             return 1
+
+        if args.enqueue_at:
+            from datetime import datetime
+
+            from viralpanel.database import SessionLocal
+            from viralpanel.publishing.record import find_asset_by_video_path
+            from viralpanel.tasks import publish_tiktok_slot
+
+            try:
+                eta = datetime.fromisoformat(args.enqueue_at)
+            except ValueError:
+                result.update({"success": False, "error": f"--enqueue-at inválido: {args.enqueue_at!r} (use ISO 8601)."})
+                print(json.dumps(result, ensure_ascii=False))
+                return 1
+            with SessionLocal() as db:
+                asset = find_asset_by_video_path(db, video)
+            if asset is None:
+                result.update({"success": False, "error": "Vídeo sem asset no banco; --enqueue-at exige vídeo produzido pelo pipeline."})
+                print(json.dumps(result, ensure_ascii=False))
+                return 1
+            task = publish_tiktok_slot.apply_async(args=[asset.id], eta=eta)
+            result.update({"success": True, "status": "enqueued", "task_id": str(task.id), "eta": eta.isoformat(), "asset_id": asset.id})
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
 
         metadata = build_metadata(args.title, args.caption, args.hashtags.split(","))
         result["formatted_caption"] = metadata.formatted_caption

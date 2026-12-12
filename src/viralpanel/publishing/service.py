@@ -321,6 +321,22 @@ class PublishingService:
                     final_status = "pending_reconciliation"
                 elif not res.success:
                     final_status = "failed"
+                    # X3/X5: erro de token expirado/revogado com canal —
+                    # marca a conexão como expirada e alerta, em vez de
+                    # falhar silenciosamente a cada publicação.
+                    if channel_id is not None and res.error_message:
+                        from viralpanel.publishing.auth import (
+                            is_expired_token_error,
+                        )
+                        from viralpanel.publishing.connections import (
+                            mark_connection_expired,
+                        )
+
+                        if is_expired_token_error(res.error_message):
+                            mark_connection_expired(
+                                db, channel_id, platform,
+                                notifier=self.notifier,
+                            )
                 else:
                     final_status = res.status
 

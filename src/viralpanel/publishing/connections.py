@@ -195,6 +195,41 @@ def refresh_connection(
     return True
 
 
+def mark_connection_expired(
+    db: Session, channel_id: str, platform: str, notifier=None
+) -> Connection | None:
+    """Marca a conexão (canal, plataforma) como expirada (X3/X5).
+
+    Chamado quando um publicador devolve erro de token expirado (Meta
+    190, Google invalid_grant, TikTok 401): a conexão sai do caminho
+    das próximas publicações e o dono do canal é alertado (Telegram,
+    quando há notifier). Não apaga tokens — a reconexão é manual.
+    Devolve a conexão marcada, ou None quando não existe.
+    """
+    conn = get_connection(db, channel_id, platform)
+    if conn is None:
+        return None
+    if conn.status == "expired":
+        return conn
+    conn.status = "expired"
+    db.commit()
+    logger.warning(
+        "Conexão expirada por erro de token: canal %s, plataforma %s.",
+        channel_id, platform,
+    )
+    if notifier is not None:
+        try:
+            notifier.notify_error(
+                f"conexao-{channel_id}-{platform}",
+                "connection_expired",
+                f"Token da plataforma {platform} do canal {channel_id} "
+                "expirou ou foi revogado; reconectar o canal.",
+            )
+        except Exception:
+            logger.warning("Falha ao notificar expiração de conexão.")
+    return conn
+
+
 def mark_expired_connections(db: Session, notifier=None) -> list[Connection]:
     """Marca como expiradas as conexões com expires_at passado (M2).
 

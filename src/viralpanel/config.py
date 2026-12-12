@@ -54,6 +54,15 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = None
     openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
     whisper_model: str = "small"
+    # X1 (ADR 0001): fonte de conteúdo. Só "original_only" existe: o
+    # vídeo garimpado é só sinal de tema/estrutura; o final é original
+    # (roteiro novo + banco licenciado ou gerado). Qualquer outro valor
+    # recusa a subida — a decisão vive em código, não só em documento.
+    content_source_mode: str = "original_only"
+    # X2 (ADR 0002): provedor de voz. Só "edge" (ativo) e "xtts" (local,
+    # quando configurado) existem; um provedor contratado
+    # (elevenlabs/azure/google) só entra com implementação + teste —
+    # pedir um deles sem implementar cairia em silêncio no Edge.
     tts_provider: str = "edge"
     edge_tts_voice: str = "pt-BR-AntonioNeural"
     edge_tts_rate: str = "+8%"
@@ -103,6 +112,21 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.env.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def _validate_content_and_tts(self) -> "Settings":
+        """X1/X2: modo de conteúdo e provedor de voz fail-closed."""
+        if (self.content_source_mode or "").strip().lower() != "original_only":
+            raise ValueError(
+                "CONTENT_SOURCE_MODE inválido: só 'original_only' é aceito "
+                "(ADR 0001 — nunca republicar vídeo de terceiro)."
+            )
+        if (self.tts_provider or "").strip().lower() not in ("edge", "xtts"):
+            raise ValueError(
+                f"TTS_PROVIDER inválido: {self.tts_provider!r} (use 'edge' ou "
+                "'xtts'; um provedor contratado exige implementação — ADR 0002)."
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_storage_backend(self) -> "Settings":

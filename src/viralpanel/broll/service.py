@@ -81,6 +81,11 @@ def pick_best_clip(
 class BrollService:
     """Resolve o plano de cenas em arquivos locais, com a cascata V3–V5."""
 
+    #: X1 (ADR 0001): a cascata só aceita banco licenciado ou geração.
+    #: Um provedor de vídeo de terceiro (TikTok/YouTube/raspado) nunca
+    #: pode virar imagem do vídeo final — é rejeitado na construção.
+    BANNED_PROVIDER_NAMES = frozenset({"tiktok", "youtube", "scraped", "mined"})
+
     def __init__(
         self,
         providers: list[BrollProvider] | None = None,
@@ -91,6 +96,23 @@ class BrollService:
         from viralpanel.broll.providers.stock import default_stock_providers
 
         self.providers = providers if providers is not None else default_stock_providers()
+        banned = [
+            p.name for p in self.providers
+            if (p.name or "").strip().lower() in self.BANNED_PROVIDER_NAMES
+        ]
+        if banned:
+            raise ValueError(
+                "Provedor de b-roll proibido (ADR 0001 — conteúdo original "
+                f"apenas): {banned}. Use banco licenciado ou geração."
+            )
+        if generative_provider is not None and (
+            (generative_provider.name or "").strip().lower()
+            in self.BANNED_PROVIDER_NAMES
+        ):
+            raise ValueError(
+                "Provedor generativo proibido (ADR 0001): "
+                f"{generative_provider.name!r}."
+            )
         self.storage = storage or StorageManager()
         # V4: provedor de geração por IA (None = sem geração). Só gancho e
         # até N cenas-chave por vídeo; o teto de custo é do próprio provedor.

@@ -856,7 +856,6 @@ def dispatch_daily_pipelines(
 #: depois do horário marcado — o Beat roda a cada 15 min.
 DISPATCH_SLOT_WINDOW_MINUTES = 15
 
-
 def _channel_slot_due(channel: Channel, now_utc: datetime) -> bool:
     """True se algum slot de hoje do canal caiu na janela de despacho.
 
@@ -914,3 +913,66 @@ def dispatch_due_channels(
                 )
                 dispatched.append(channel.id)
     return {"status": "ok", "dispatched": dispatched}
+
+
+@celery_app.task(
+    name="viralpanel.tasks.publish_tiktok_slot",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    max_retries=3,
+)
+def publish_tiktok_slot(
+    asset_id: str,
+    session_factory=None,
+    publishing_service: PublishingService | None = None,
+    dry_run: bool = False,
+    channel_id: str | None = None,
+) -> dict:
+    """Dispatch cronometrado do TikTok (X4): publica um asset pronto.
+
+    A Content Posting API não suporta agendamento — quem agenda é quem
+    enfileira esta task com ``eta`` = horário do slot (fila ``publish``,
+    E1). Sem ``eta``, publica imediatamente. ``dry_run`` valida
+    asset/roteiro sem tocar na API. O asset precisa existir no banco
+    com roteiro (os metadados vêm do roteiro, como no pipeline); vídeos
+    avulsos continuam pelo script ``scripts/publish_tiktok_slot.py``.
+    """
+    factory = session_factory or SessionLocal
+    with factory() as db:
+        asset = db.get(Asset, asset_id)
+        if asset is None:
+            raise ValueError(f"Asset desconhecido: {asset_id!r}")
+        script = asset.script
+        if script is None:
+            raise ValueError(f"Asset {asset_id} sem roteiro vinculado.")
+        if dry_run:
+            return {
+                "status": "dry_run_ok",
+                "asset_id": asset.id,
+                "platform": "tiktok",
+                "hook": script.hook,
+            }
+        service = publishing_service or PublishingService()
+        pubs = service.publish_asset(
+            db=db,
+            asset=asset,
+            script=script,
+            platforms=["tiktok"],
+            channel_id=channel_id,
+        )
+        if not pubs:
+            return {
+                "status": "skipped",
+                "asset_id": asset.id,
+                "platform": "tiktok",
+                "reason": "nenhum publicador TikTok disponível",
+            }
+        pub = pubs[0]
+        return {
+            "status": pub.status,
+            "asset_id": asset.id,
+            "platform": "tiktok",
+            "publication_id": pub.id,
+            "url": pub.url,
+        }

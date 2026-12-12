@@ -1,5 +1,31 @@
 from dataclasses import dataclass
+import re
+
 from viralpanel.config import get_settings
+
+
+#: X3/X5: sinais de token expirado/revogado nas mensagens de erro dos
+#: publicadores (o corpo do erro vem sanitizado, sem o token). Meta
+#: Graph devolve erro 190 ("Error validating access token"); Google
+#: devolve invalid_grant quando o refresh expirou; TikTok devolve 401
+#: com access_token expirado. Detectar aqui vira
+#: ``connection.status = expired`` + alerta no Telegram, em vez de
+#: falha silenciosa a cada publicação.
+_EXPIRED_TOKEN_PATTERNS = (
+    re.compile(r'"code"\s*:\s*190\b'),
+    re.compile(r"error validating access token", re.IGNORECASE),
+    re.compile(r"invalid_grant"),
+    re.compile(r"invalid credentials", re.IGNORECASE),
+    re.compile(r"access_token.{0,40}expir", re.IGNORECASE),
+    re.compile(r"token.{0,30}expired", re.IGNORECASE),
+)
+
+
+def is_expired_token_error(error_message: str | None) -> bool:
+    """True quando a mensagem indica token expirado/revogado (X3/X5)."""
+    if not error_message:
+        return False
+    return any(p.search(error_message) for p in _EXPIRED_TOKEN_PATTERNS)
 
 
 @dataclass
