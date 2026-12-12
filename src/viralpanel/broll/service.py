@@ -1,0 +1,177 @@
+"""BrollService — cascata de b-roll por cena (V3, estendida em V4–V6).
+
+Ordem por cena: banco de vídeos gratuito (Pexels, Pixabay de reserva) ->
+geração por IA só com orçamento (V4) -> foto com movimento (V5). Nenhum
+clipe se repete dentro do mesmo vídeo. O arquivo é sempre baixado para o
+armazenamento local; o ``file_url`` nunca vai para o vídeo final.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+from viralpanel.broll.planner import ScenePlan
+from viralpanel.broll.providers import BrollProvider, Clip, RateLimitError
+from viralpanel.storage import StorageManager
+
+logger = logging.getLogger(__name__)
+
+MAX_CANDIDATES_PER_PROVIDER = 3
+
+
+@dataclass
+class ResolvedScene:
+    """Resultado da cascata para uma cena do plano."""
+
+    scene_index: int
+    clip: Clip | None = None
+    local_path: Path | None = None
+    source: str | None = None  # "stock" | "omni" | "photo" | None
+    estimated_cost_usd: float = 0.0
+
+    @property
+    def resolved(self) -> bool:
+        return self.clip is not None and self.local_path is not None
+
+    def manifest_entry(self) -> dict:
+        if self.clip is None:
+            return {
+                "scene_index": self.scene_index,
+                "provider": None,
+                "id": None,
+                "resolved": False,
+            }
+        entry = self.clip.manifest_entry(
+            self.scene_index,
+            local_path=str(self.local_path) if self.local_path else None,
+        )
+        entry["source"] = self.source
+        entry["estimated_cost_usd"] = round(self.estimated_cost_usd, 4)
+        entry["resolved"] = self.resolved
+        return entry
+
+
+def pick_best_clip(
+    clips: list[Clip],
+    scene_duration: float,
+    used_ids: set[str],
+) -> Clip | None:
+    """Melhor candidato: retrato, não usado, duração >= cena, resolução.
+
+    Prefere clipes pouco mais longos que a cena (o corte ajusta a duração)
+    e altura próxima de 1080. Sem candidato com duração suficiente, aceita
+    o mais longo disponível (a montagem estende com o último frame ou o
+    loop — nunca deixa a cena vazia por causa disso).
+    """
+    fresh = [c for c in clips if c.clip_id not in used_ids and c.is_portrait]
+    if not fresh:
+        return None
+    long_enough = [c for c in fresh if c.duration >= scene_duration]
+    pool = long_enough or fresh
+
+    def score(clip: Clip) -> tuple:
+        duration_slack = abs(clip.duration - scene_duration) if long_enough else -clip.duration
+        height_gap = abs(clip.height - 1080)
+        return (duration_slack, height_gap)
+
+    return min(pool, key=score)
+
+
+class BrollService:
+    """Resolve o plano de cenas em arquivos locais, com a cascata V3–V5."""
+
+    def __init__(
+        self,
+        providers: list[BrollProvider] | None = None,
+        storage: StorageManager | None = None,
+        generative_provider: BrollProvider | None = None,
+    ):
+        from viralpanel.broll.providers.stock import default_stock_providers
+
+        self.providers = providers if providers is not None else default_stock_providers()
+        self.storage = storage or StorageManager()
+        # V4: provedor de geração por IA (None = sem geração).
+        self.generative_provider = generative_provider
+
+    def broll_dir(self, run_id: str) -> Path:
+        run_dir = self.storage.get_run_dir(run_id)
+        broll_dir = run_dir.parent / "broll"
+        broll_dir.mkdir(parents=True, exist_ok=True)
+        return broll_dir
+
+    def resolve_plan(
+        self,
+        plan: ScenePlan,
+        run_id: str,
+        dest_dir: Path | None = None,
+    ) -> list[ResolvedScene]:
+        """Para cada cena, busca o melhor clipe (sem repetir) e baixa localmente."""
+        dest = Path(dest_dir) if dest_dir else self.broll_dir(run_id)
+        dest.mkdir(parents=True, exist_ok=True)
+        used_ids: set[str] = set()
+        resolved: list[ResolvedScene] = []
+        for scene in plan.scenes:
+            entry = self._resolve_scene(scene, dest, used_ids)
+            if entry.clip is not None:
+                used_ids.add(entry.clip.clip_id)
+            resolved.append(entry)
+        covered = sum(1 for r in resolved if r.resolved)
+        logger.info(
+            "B-roll resolvido: %d/%d cenas com clipe (run %s)",
+            covered, len(resolved), run_id,
+        )
+        return resolved
+
+    def _resolve_scene(self, scene, dest: Path, used_ids: set[str]) -> ResolvedScene:
+        for provider in self.providers:
+            if not provider.available:
+                logger.debug("Provedor %s indisponível (sem chave); pulando.", provider.name)
+                continue
+            try:
+                candidates = provider.search(
+                    scene.visual_query_en,
+                    min_duration=scene.duration,
+                )
+            except RateLimitError:
+                logger.warning(
+                    "Limite do %s excedido na cena %d; tentando o próximo provedor.",
+                    provider.name, scene.index,
+                )
+                continue
+            except Exception as exc:
+                logger.warning("Busca no %s falhou na cena %d: %s", provider.name, scene.index, exc)
+                continue
+            for _ in range(MAX_CANDIDATES_PER_PROVIDER):
+                clip = pick_best_clip(candidates, scene.duration, used_ids)
+                if clip is None:
+                    break
+                used_ids.add(clip.clip_id)
+                local_path = dest / f"scene-{scene.index:02d}-{provider.name}-{clip.clip_id}.mp4"
+                try:
+                    provider.download(clip, local_path)
+                except Exception as exc:
+                    logger.warning(
+                        "Download do clipe %s (%s) falhou: %s; tentando outro candidato.",
+                        clip.clip_id, provider.name, exc,
+                    )
+                    continue
+                return ResolvedScene(
+                    scene_index=scene.index,
+                    clip=clip,
+                    local_path=local_path,
+                    source="stock",
+                )
+        # V4 (geração) e V5 (foto) estendem esta cascata; sem eles, a cena
+        # fica sem resolução e a montagem decide o que fazer (V6).
+        return ResolvedScene(scene_index=scene.index)
+
+    def manifest(self, resolved: list[ResolvedScene]) -> dict:
+        """Manifesto de rastreio (V7): origem de cada clipe + custo estimado."""
+        clips = [r.manifest_entry() for r in resolved]
+        return {
+            "clips": clips,
+            "resolved_count": sum(1 for r in resolved if r.resolved),
+            "total_scenes": len(resolved),
+            "estimated_cost_usd": round(sum(r.estimated_cost_usd for r in resolved), 4),
+        }
