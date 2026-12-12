@@ -20,8 +20,12 @@ from viralpanel.api.schemas import (
     ConnectionSchema,
     ConnectionUpsert,
     HealthResponse,
+    NicheAvatarSchema,
+    NicheCreate,
+    NicheLegendaSchema,
     NicheSchema,
     NicheTemaSchema,
+    NicheUpsert,
     PipelineRunSchema,
     PublicationSchema,
     ScriptSchema,
@@ -37,13 +41,20 @@ from viralpanel.models import (
     Asset,
     Channel,
     Connection,
+    NicheRecord,
     PipelineRun,
     Publication,
     Script,
     SourceVideo,
     User,
 )
-from viralpanel.niches import get_niche, load_niches
+from viralpanel.niches import (
+    load_niches_merged,
+    niche_from_payload,
+    niche_to_record_values,
+    record_to_niche,
+    resolve_niche,
+)
 from viralpanel.publishing.connections import (
     connection_tokens,
     get_connection,
@@ -122,6 +133,20 @@ def _niche_to_schema(niche) -> NicheSchema:
         ),
         tom_da_voz=niche.tom_da_voz,
         cor_da_legenda=niche.cor_da_legenda,
+        avatar=NicheAvatarSchema(
+            imagem=niche.avatar.imagem,
+            tamanho=niche.avatar.tamanho,
+            posicao=niche.avatar.posicao,
+            borda_cor=niche.avatar.borda_cor,
+            borda_largura=niche.avatar.borda_largura,
+        ),
+        legenda=NicheLegendaSchema(
+            fonte=niche.legenda.fonte,
+            tamanho=niche.legenda.tamanho,
+            cor_texto=niche.legenda.cor_texto,
+            cor_fundo=niche.legenda.cor_fundo,
+            posicao=niche.legenda.posicao,
+        ),
     )
 
 
@@ -339,22 +364,156 @@ def get_run(
 
 
 @router.get("/niches", response_model=List[NicheSchema])
-def list_niches_api() -> List[NicheSchema]:
-    """Lista os nichos configurados em config/niches.yaml."""
-    return [_niche_to_schema(niche) for niche in load_niches(_NICHES_PATH)]
+def list_niches_api(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> List[NicheSchema]:
+    """Lista os nichos: a tabela quando semeada, senão o YAML (M4)."""
+    return [
+        _niche_to_schema(niche) for niche in load_niches_merged(db, _NICHES_PATH)
+    ]
 
 
 @router.get("/niches/{niche_id}", response_model=NicheSchema)
-def get_niche_api(niche_id: str) -> NicheSchema:
-    """Detalhe de um nicho pelo id; 404 se desconhecido."""
+def get_niche_api(
+    niche_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> NicheSchema:
+    """Detalhe de um nicho pelo id; 404 se desconhecido (tabela, senão YAML)."""
     try:
-        niche = get_niche(niche_id, _NICHES_PATH)
+        niche = resolve_niche(niche_id, db=db, path=_NICHES_PATH)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         )
     return _niche_to_schema(niche)
+
+
+@router.post(
+    "/niches",
+    response_model=NicheSchema,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_owner)],
+)
+def create_niche_api(
+    body: NicheCreate,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> NicheSchema:
+    """Cria um nicho na tabela (M4, só owner).
+
+    A validação é a mesma do YAML (hex, faixas, posições); erro vira 400.
+    O nicho já pode disparar a esteira sem editar arquivo nem reiniciar.
+    """
+    payload = body.model_dump()
+    try:
+        niche = niche_from_payload(payload)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    existing = db.get(NicheRecord, niche.id)
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Nicho {niche.id!r} já existe.",
+        )
+    record = NicheRecord(**niche_to_record_values(niche))
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return _niche_to_schema(record_to_niche(record))
+
+
+@router.put(
+    "/niches/{niche_id}",
+    response_model=NicheSchema,
+    dependencies=[Depends(require_owner)],
+)
+def update_niche_api(
+    niche_id: str,
+    body: NicheUpsert,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> NicheSchema:
+    """Atualiza um nicho na tabela (M4, só owner).
+
+    Nicho que só existe no YAML é materializado na tabela antes de
+    atualizar, para a edição valer sem tocar no arquivo.
+    """
+    try:
+        current = resolve_niche(niche_id, db=db, path=_NICHES_PATH)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    payload = {"id": niche_id, **body.model_dump()}
+    try:
+        niche = niche_from_payload(payload)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    record = db.get(NicheRecord, niche_id)
+    values = niche_to_record_values(niche)
+    if record is None:
+        record = NicheRecord(**values)
+        db.add(record)
+    else:
+        for key, value in values.items():
+            if key != "id":
+                setattr(record, key, value)
+    db.commit()
+    db.refresh(record)
+    return _niche_to_schema(record_to_niche(record))
+
+
+@router.delete(
+    "/niches/{niche_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_owner)],
+)
+def delete_niche_api(
+    niche_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> None:
+    """Remove um nicho da tabela (M4, só owner).
+
+    Recusa quando há canais usando o nicho, e quando o nicho só existe
+    no YAML (a API não edita o arquivo).
+    """
+    record = db.get(NicheRecord, niche_id)
+    if record is None:
+        try:
+            resolve_niche(niche_id, db=db, path=_NICHES_PATH)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Nicho {niche_id!r} só existe no YAML; remova-o de "
+                "config/niches.yaml para excluí-lo."
+            ),
+        )
+    in_use = db.scalar(
+        select(func.count(Channel.id)).where(Channel.niche_id == niche_id)
+    )
+    if in_use:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Nicho {niche_id!r} está em uso por {in_use} canal(is).",
+        )
+    db.delete(record)
+    db.commit()
 
 
 # ------------------------------------------------------------------ Canais (M1)
@@ -449,7 +608,7 @@ def create_channel(
 ) -> Channel:
     """Cria um canal no tenant do usuário (só owner)."""
     try:
-        get_niche(body.niche_id, _NICHES_PATH)
+        resolve_niche(body.niche_id, db=db, path=_NICHES_PATH)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -655,7 +814,7 @@ def trigger_pipeline(
         _get_channel_for_tenant(db, channel_id, user.tenant_id)
     elif niche is not None:
         try:
-            get_niche(niche, _NICHES_PATH)
+            resolve_niche(niche, db=db, path=_NICHES_PATH)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

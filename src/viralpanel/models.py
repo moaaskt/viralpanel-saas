@@ -127,6 +127,32 @@ class Connection(Base):
     channel: Mapped["Channel"] = relationship()
 
 
+class NicheRecord(Base):
+    """Um nicho editável pelo front (M4): o YAML vira só o conjunto padrão.
+
+    A tabela é semeada na migration 007 a partir de config/niches.yaml;
+    depois disso, a tela/API edita a tabela com a mesma validação de
+    ``viralpanel.niches`` (hexadecimal, faixas de tamanho). ``tema``,
+    ``avatar`` e ``legenda`` são JSON com o mesmo formato do YAML.
+    """
+
+    __tablename__ = "niches"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    tema: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    tom_da_voz: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    cor_da_legenda: Mapped[str] = mapped_column(
+        String(7), default="#FFD400", nullable=False
+    )
+    avatar: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    legenda: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+
 class SourceVideo(Base):
     __tablename__ = "source_videos"
 

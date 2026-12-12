@@ -102,6 +102,26 @@ class NicheTemaSchema(BaseModel):
     buscas: List[str] = []
 
 
+class NicheAvatarSchema(BaseModel):
+    """Avatar do nicho (padrão = v8 do Zunto quando não definido)."""
+
+    imagem: Optional[str] = None
+    tamanho: int = 262
+    posicao: str = "inferior-direita"
+    borda_cor: str = "#FFD400"
+    borda_largura: int = 6
+
+
+class NicheLegendaSchema(BaseModel):
+    """Legenda do nicho (padrão = v8 do Zunto quando não definido)."""
+
+    fonte: str = "Montserrat"
+    tamanho: int = 44
+    cor_texto: str = "#FFFFFF"
+    cor_fundo: str = "#000000"
+    posicao: str = "inferior-esquerda"
+
+
 class NicheSchema(BaseModel):
     """Um nicho do ViralPanel SaaS: só tema, tom da voz e cor da legenda."""
 
@@ -110,6 +130,29 @@ class NicheSchema(BaseModel):
     tema: NicheTemaSchema
     tom_da_voz: str
     cor_da_legenda: str
+    avatar: NicheAvatarSchema = NicheAvatarSchema()
+    legenda: NicheLegendaSchema = NicheLegendaSchema()
+
+
+class NicheUpsert(BaseModel):
+    """Criação/edição de nicho (M4): os mesmos campos do YAML.
+
+    A validação é a de ``viralpanel.niches`` (hexadecimal, faixas de
+    tamanho, posições válidas); erro vira 400 na rota.
+    """
+
+    display_name: str
+    tema: NicheTemaSchema = NicheTemaSchema()
+    tom_da_voz: str = ""
+    cor_da_legenda: str = "#FFD400"
+    avatar: NicheAvatarSchema = NicheAvatarSchema()
+    legenda: NicheLegendaSchema = NicheLegendaSchema()
+
+
+class NicheCreate(NicheUpsert):
+    """Criação de nicho: como o upsert, mais o id (slug)."""
+
+    id: str
 
 
 class TriggerPipelineRequest(BaseModel):

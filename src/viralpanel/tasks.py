@@ -183,6 +183,7 @@ def build_default_services(
     mock: bool | None = None,
     stop_after: str | None = None,
     niche: str | None = None,
+    niche_obj=None,
 ) -> tuple[
     DiscoveryService,
     ScriptingService,
@@ -197,11 +198,17 @@ def build_default_services(
     effective_mock = settings.pipeline_mock_mode if mock is None else mock
 
     # Nicho do SaaS (só tema, tom da voz e cor da legenda mudam vs o Zunto).
-    niche_obj = None
-    if niche is not None:
+    # ``niche_obj`` (M4) já vem resolvido do banco quando há; senão o id é
+    # resolvido no YAML, como antes.
+    if niche_obj is None and niche is not None:
         from viralpanel.niches import get_niche
 
         niche_obj = get_niche(niche)
+    script_writer_profile = None
+    if niche_obj is not None:
+        from viralpanel.profiles.zunto_profile import ChannelProfile
+
+        script_writer_profile = ChannelProfile.from_niche(niche_obj)
 
     if effective_mock:
         discovery = DiscoveryService(scraper=MockDiscoveryScraper(), niche=niche_obj)
@@ -240,7 +247,10 @@ def build_default_services(
     scripting = ScriptingService(
         MediaDownloader(),
         WhisperTranscriber(model_size=settings.whisper_model),
-        create_zunto_script_writer(niche=niche),
+        create_zunto_script_writer(
+            profile=script_writer_profile,
+            niche=None if script_writer_profile is not None else niche,
+        ),
     )
     studio = StudioService(
         voice_synthesizer=FallbackVoiceSynthesizer(),
@@ -600,22 +610,34 @@ def trigger_daily_pipeline(
         if not lock_acquired:
             return {"status": "skipped", "reason": "duplicate", "run_date": run_date}
 
-    # M1: resolver o canal ANTES de montar os serviços (o nicho vem dele).
-    # A sessão curta só lê o canal; a run usa a sessão principal abaixo.
-    if channel_id is not None:
+    # M1/M4: resolver canal e nicho ANTES de montar os serviços.
+    # A sessão curta só lê; a run usa a sessão principal abaixo. O nicho
+    # é resolvido no banco primeiro (nicho criado na tela/API funciona
+    # sem editar arquivo nem reiniciar) e cai no YAML como fallback.
+    resolved_niche = None
+    if channel_id is not None or niche is not None:
         resolve_factory = session_factory or SessionLocal
         with resolve_factory() as resolve_db:
-            channel_row = resolve_db.get(Channel, channel_id)
-            if channel_row is None:
+            if channel_id is not None:
+                channel_row = resolve_db.get(Channel, channel_id)
+                if channel_row is None:
+                    if lock_acquired:
+                        locker.release_lock(key)
+                    raise ValueError(f"Canal desconhecido: {channel_id!r}")
+                niche = channel_row.niche_id
+                if tenant_id is not None and tenant_id != channel_row.tenant_id:
+                    if lock_acquired:
+                        locker.release_lock(key)
+                    raise ValueError("tenant_id não corresponde ao canal.")
+                tenant_id = channel_row.tenant_id
+            from viralpanel.niches import resolve_niche
+
+            try:
+                resolved_niche = resolve_niche(niche, db=resolve_db)
+            except ValueError:
                 if lock_acquired:
                     locker.release_lock(key)
-                raise ValueError(f"Canal desconhecido: {channel_id!r}")
-            niche = channel_row.niche_id
-            if tenant_id is not None and tenant_id != channel_row.tenant_id:
-                if lock_acquired:
-                    locker.release_lock(key)
-                raise ValueError("tenant_id não corresponde ao canal.")
-            tenant_id = channel_row.tenant_id
+                raise
 
     if discovery_service is None:
         (
@@ -624,7 +646,9 @@ def trigger_daily_pipeline(
             default_studio,
             default_supervision,
             default_publishing,
-        ) = build_default_services(stop_after=stop_after, niche=niche)
+        ) = build_default_services(
+            stop_after=stop_after, niche=niche, niche_obj=resolved_niche
+        )
         scripting_service = scripting_service or default_scripting
         studio_service = studio_service or default_studio
         supervision_service = supervision_service or default_supervision
