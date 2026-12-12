@@ -179,33 +179,47 @@ Ressalvas do E2E:
   (`dispatch_daily_pipelines` por nicho e
   `dispatch_due_channels` por canal); testes atualizados.
 
-## Fases 4–6 — NÃO feitas ⏳ aguardando confirmação do Moacir
+## Fases 4–6 — FEITAS em 12/12/2026 ✅
 
-Nada aplicado. O agente da fase 4–6 parou antes de editar, por
-bloqueio de segurança do runtime no clone
-`~/workspace/tmp-saas-fase4-6`.
+Aplicadas em `feature/nichos-saas` (commits `aae9984`…`1693b86`),
+com teste por item, sem force-push, sem gasto e sem publicação.
+Alembic cabeça única `012`. O trabalho foi feito por um subagente
+(Xico) com autorização explícita do Moacir para trabalhar sozinho
+até o final, sem aprovação por item.
 
 ### E1–E6 — Escala (P1/P2, fase 4)
 
-| ID | O que falta |
-|---|---|
-| E1 | Três filas no Celery (`discovery`, `render`, `publish`), workers separados, prioridade na fila `publish`; avaliar Whisper do Groq no lugar do Whisper local em CPU |
-| E2 | `visibility_timeout` do Redis maior que a pior run, mais `soft_time_limit`/`time_limit` por tarefa (hoje, run >1 h pode ser reentregue e rodar duas vezes) |
-| E3 | Armazenamento de objetos (S3/R2) no lugar de disco local; banco guarda a chave do objeto; front baixa por URL assinada |
-| E4 | Aprovação por canal e modo automático com regras objetivas; a "regra de ouro" (nada publica sem aprovação) vira configuração do canal |
-| E5 | Filtrar `publications` por `status` e `scheduled_for` no SQL, índice composto `(platform, status, scheduled_for)`; cache curto no `/stats` |
-| E6 | Decidir: gravar `niche`, `channel_id`, `hook`, `voice` e `avatar` na publicação, ou manter o enriquecimento na leitura (a documentação já foi corrigida para o segundo caso — ver D4) |
+| ID | O que foi feito | Commit |
+|---|---|---|
+| E1 | Filas separadas `discovery`, `render`, `publish`, `default` com `task_routes`; workers separados no compose (render `--concurrency=1`, publish dedicado). Whisper do Groq avaliado e **não implementado** — Whisper local em CPU continua; avaliar de novo quando houver latência real | `4cb7c54` |
+| E2 | `visibility_timeout` 4 h no Redis; `soft_time_limit`/`time_limit` por tarefa (pipeline até 90 min) | `4cb7c54` |
+| E3 | Abstração de storage (`storage.py`: `StorageBackend`, local + S3/R2 via boto3, import preguiçoso); banco guarda a chave do objeto; `materialize()` p/ FFmpeg/publicadores; `GET /api/media/sign` com URL pré-assinada no S3; validação fail-closed na subida | `d1b6175` |
+| E4 | Aprovação por canal: `channels.approval_mode` (`manual`/`auto`), `auto_min_score`, `telegram_chat_id` (migration 010); auto só aprova com vídeo animado validado + score ≥ mínimo; reprovação cai no manual | `bda49df` |
+| E5 | Filtro SQL por `status` + `scheduled_for >= now` (no SQLite, o filtro de data fica no Python — datetimes ingênuos); índice `(platform, status, scheduled_for)` (migration 011); cache de 30 s no `/stats` por (tenant, engine) | `1bae696` |
+| E6 | **Decisão: gravar (opção A)** — `niche`, `channel_id`, `hook`, `voice`, `avatar` nas publicações (migration 012); `GET /api/publications` filtra por `niche` e `channel_id` no SQL; leitura prefere o contexto gravado e só usa Asset → Script p/ linhas antigas | `8f7df03` |
 
 ### X1–X6 — Externos (fase 5)
 
-| ID | O que falta / decisão |
-|---|---|
-| X1 | **Decisão do dono do produto, antes da fase 3 em produção:** fonte de conteúdo — garimpagem raspa o TikTok com cookies de conta pessoal e recria vídeos de terceiros (termos do TikTok, direitos autorais). Direção proposta: usar o vídeo garimpado só como sinal de tema/estrutura e produzir conteúdo original. Registrar em ADR |
-| X2 | Contratar TTS com SLA (ElevenLabs, Azure ou Google); Edge-TTS só como último fallback (o 403 intermitente é comportamento esperado de API sem contrato) |
-| X3 | Publicar/verificar o app Google e passar na auditoria da YouTube Data API; confirmar cota diária e custo por upload |
-| X4 | Concluir a auditoria do app TikTok (domínio verificado, termos e privacidade); disparo cronometrado como job do Celery com `eta`, não script solto |
-| X5 | Token de usuário de longa duração do Facebook e derivar o token de Página (que não expira); erro 190 vira `connection.status = expired` com alerta no Telegram; Instagram via API com conta Business/Creator |
-| X6 | Resolvido pela seção V (banco gratuito primeiro, IA paga só como complemento, com teto). O orçamento por vídeo é decisão do dono do produto |
+| ID | O que foi feito / decisão | Commit |
+|---|---|---|
+| X1 | **Decisão do Moacir (ADR 0001):** conteúdo original — o vídeo garimpado é só sinal de tema/estrutura; nada de terceiro vira imagem/som do vídeo final. `CONTENT_SOURCE_MODE` só aceita `original_only`; b-roll rejeita provedores de vídeo de terceiro. **Honestidade:** o scraper do TikTok continua em código; a remoção total não foi feita | `ff1a884` |
+| X2 | **Decisão do Moacir (ADR 0002):** nenhum TTS pago contratado; Edge-TTS continua o único ativo (custo zero); `TTS_PROVIDER` só aceita `edge`/`xtts` — pedir outro recusa a subida | `ff1a884` |
+| X3 | Não concluído (depende da conta Google do Moacir). Feito o que dá p/ fazer em código: erro `invalid_grant` marca a conexão `expired` + alerta no Telegram; cota registrada: 10.000 unidades/dia, 1.600 por upload | `ff1a884` |
+| X4 | Não concluído (depende de domínio verificado, ToS/Privacidade e revisão do TikTok). Feito o que dá p/ fazer em código: disparo virou task do Celery `viralpanel.tasks.publish_tiktok_slot` (fila `publish`, `eta`); script ganhou `--enqueue-at` | `ff1a884` |
+| X5 | Não concluído (depende do Moacir gerar o token no Meta). Feito o que dá p/ fazer em código: erro 190 marca a conexão `expired` + alerta no Telegram (Meta, Google e TikTok 401) | `ff1a884` |
+| X6 | **Decisão do Moacir (ADR 0003):** orçamento de IA de vídeo continua **zero** — nenhuma chamada paga. O Omni (Gemini) nunca foi validado ao vivo; revalidar antes do primeiro uso pago. Wikimedia Commons entrou como 3º provedor de b-roll (sem chave, licença livre) | `ff1a884`, `9511504` |
+
+**Groq (fase 5, ADR 0004):** `llama-3.3-70b-versatile` aposentado em
+16/08/2026 (HTTP 404 `model_not_found`); o padrão virou
+`openai/gpt-oss-120b`, substituto recomendado pela Groq, verificado
+ao vivo em 12/12/2026 (HTTP 200). Commit `aae9984`.
+
+**B-roll (12/12/2026):** o E2E do nicho animais falhou no início
+porque o roteirista devolveu `visual_query_en` com 6 palavras e o
+validador derrubava o b-roll inteiro (vídeo caía no `full_avatar`
+estático). Correção: o validador agora trunca p/ 4 palavras em vez
+de rejeitar (commit `1693b86` — inclui a prévia 9:16 da página de
+Nichos; o build do front passa).
 
 ### D1–D8 — Documentação (fase 6)
 
@@ -218,7 +232,7 @@ está marcado.
 | D1 | 05-frontend | `GET /nichos` | A rota é `GET /api/niches` (prefixo `/api` em `api/app.py`) | ✅ Corrigido na documentação (02, 03, 05, 09) |
 | D2 | 04-esteira | O Facebook agenda nativamente no pipeline | Existe `FacebookPublisher` no `PublishingService`, mas o post da abelha de 11/12 foi agendado via CLI, não por run do pipeline | ✅ Documentação alinhada (04 e 06); confirmar no merge da Fase 1 |
 | D3 | 02-arquitetura | Tabela `candidates` | A tabela é `source_videos` | ✅ Corrigido |
-| D4 | 02-arquitetura | `publications` guarda tema, gancho, voz e avatar | Só tem 7 colunas; o contexto é montado na leitura | ✅ Corrigido (02 e 06); decisão E6 pendente |
+| D4 | 02-arquitetura | `publications` guarda tema, gancho, voz e avatar | Só tem 7 colunas; o contexto é montado na leitura | ✅ Corrigido (02 e 06); **decisão E6 tomada na Fase 4 (12/12/2026): gravar — migration 012** |
 | D5 | 03-nichos, 04-esteira | Avatar e legenda por nicho "implementados" | Na base só existiam classes e validação | ✅ Ligados à esteira na Fase 1 (B2) e MERGIDOS em 12/12/2026 — registrado em 03 e 04 |
 | D6 | 04-esteira | Celery Beat por horário de cada nicho | Uma única entrada, sem nicho, na base | ✅ Corrigido; despachante por nicho existe na base e foi MERGIDO (B5) — registrado em 04 |
 | D7 | 01-visao-geral, 09-cronograma | "A base (nicho = perfil de canal) já está pronta" | Não havia entidade canal nem credenciais por canal | ✅ Corrigido; canal/conexões MERGIDOS em 12/12/2026 (M1/M2) — registrado em 01 e 09 |
@@ -239,9 +253,9 @@ arquitetura em ADRs curtos, começando por X1 e M1.
 | 1B. Vídeo animado | V1–V7 | ✅ Feita e MERGIDA em 12/12/2026 (`5c91289`) |
 | 2. Segurança | S1–S4 | ✅ Feita e MERGIDA em 12/12/2026 (`87427be`) |
 | 3. Multi-tenant | M1–M4 | ✅ Feita e MERGIDA em 12/12/2026 (`87427be`) |
-| 4. Escala | E1–E6 | ⏳ Não feita |
-| 5. Externos | X1–X6 | ⏳ Não feita (X1 e orçamento do V4 são decisões do Moacir) |
-| 6. Documentação | D1–D8 | 🔄 Corrigida na documentação; atualizada com o estado real do merge em 12/12/2026 (esta revisão); falta a parte que depende de código (E6, D2) |
+| 4. Escala | E1–E6 | ✅ Feita em 12/12/2026 (`4cb7c54`, `d1b6175`, `bda49df`, `1bae696`, `8f7df03`) |
+| 5. Externos | X1–X6 | ✅ Feita em 12/12/2026 (`aae9984`, `ff1a884`, `9511504`, `1693b86`) — X3/X4/X5 parcialmente: o que depende das contas do Moacir (Google, TikTok, Meta) está pendente |
+| 6. Documentação | D1–D8 | ✅ Atualizada com o estado real das Fases 4–6 em 12/12/2026 (esta revisão); D2 (Facebook) continua com confirmação pendente no merge |
 
 **Como entregar (do plano):** uma branch por fase, a partir de
 `feature/nichos-saas`, e um PR por item com o ID no título (por

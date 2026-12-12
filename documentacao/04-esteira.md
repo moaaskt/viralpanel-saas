@@ -26,12 +26,16 @@ página de nichos do front-end.
 - **Bloqueio conhecido:** a garimpagem do TikTok precisa dos cookies
   de sessão do tiktok.com, que ainda não foram exportados (ver
   `07-tokens-apis-bloqueios.md`). Sem eles, a descoberta é limitada.
-  ⚠️ **Decisão pendente (X1):** usar vídeo de terceiros como fonte
-  expõe o produto a termos do TikTok e direitos autorais. A
-  direção proposta no plano do Claude é usar o vídeo garimpado
-  só como sinal de tema e estrutura e produzir conteúdo original
-  (roteiro novo, banco licenciado ou gerado). O Moacir ainda não
-  decidiu.
+- **Decisão (X1, fase 5, 12/12/2026, ADR 0001 — decisão do Moacir):**
+  o vídeo garimpado é só sinal de tema e estrutura; o vídeo final é
+  conteúdo original (roteiro novo + banco licenciado Pexels/Pixabay/
+  Wikimedia ou gerado). Nunca republicar vídeo de terceiro nem
+  reutilizar frames/áudio do vídeo garimpado. Em código:
+  `CONTENT_SOURCE_MODE` só aceita `original_only` e a cascata de
+  b-roll rejeita provedores de vídeo de terceiro. **Honestidade:**
+  o scraper do TikTok continua existindo em código (a remoção total
+  dele não foi feita nesta fase); o que está garantido é que nada do
+  que ele coleta vira imagem ou som do vídeo final.
 
 ## 2. Roteiro (Scripting)
 
@@ -98,6 +102,14 @@ página de nichos do front-end.
   para a pasta do Google Drive “Zunto — Vídeos para análise”, para
   o Coragem analisar e atualizar o documento-ponte.
 - **Nada publica sem a aprovação do Moacir para o vídeo exato.**
+- **Aprovação por canal (E4, fase 4, 12/12/2026):** cada canal tem
+  `approval_mode` (`manual` | `auto`), `auto_min_score` e
+  `telegram_chat_id`. No modo automático, a aprovação é sozinha quando
+  as regras objetivas passam (vídeo animado validado pelo b-roll +
+  score ≥ mínimo do canal); se reprovar qualquer regra, cai no fluxo
+  manual no Telegram (nunca publica por engano). No modo manual, o
+  pedido de aprovação vai para o `telegram_chat_id` do canal (ou o
+  global, se vazio).
 
 ## 6. Publicação
 
@@ -108,7 +120,13 @@ página de nichos do front-end.
 - **Como publica:** YouTube agenda nativamente (`publishAt`);
   TikTok não aceita agendar pela API — usa disparo programado na
   hora exata (`scripts/publish_tiktok_slot.py`); Instagram é manual
-  pelo Moacir.
+  pelo Moacir. **Fase 5 (X4, 12/12/2026):** o disparo do TikTok é a
+  task do Celery `viralpanel.tasks.publish_tiktok_slot` (fila
+  `publish`, `eta` no horário do slot); o script ganhou
+  `--enqueue-at <ISO 8601>` para enfileirar em vez de publicar na
+  hora. **Fase 5 (X3/X5, 12/12/2026):** falha com token expirado
+  (Meta 190, Google `invalid_grant`, TikTok 401) marca a conexão do
+  canal como `expired` + alerta no Telegram.
 - **Facebook:** ⚠️ **Correção (D2):** versões anteriores desta
   documentação se contradiziam — `04` dizia que o Facebook agenda
   nativamente no pipeline e `06` dizia que o pipeline não publica
@@ -141,3 +159,9 @@ página de nichos do front-end.
   presa 6 h se `build_default_services()` falhasse), e a Fase 1
   (B4) usa `today_local()` com o fuso do perfil em vez de
   `date.today()` do servidor.
+- **Filas (E1/E2, fase 4, 12/12/2026):** `discovery`, `render`,
+  `publish` e `default`, com workers separados no compose
+  (`celery_worker_discovery` 2 workers, `celery_worker_render` 1
+  worker — renderização não roda em paralelo, `celery_worker_publish`
+  2 workers). `visibility_timeout` de 4 h e limites de tempo por
+  tarefa; uma esteira longa não é reentregue no meio.

@@ -143,3 +143,34 @@ def test_broll_service_accepts_wikimedia_provider():
 
     service = BrollService(providers=[WikimediaCommonsProvider()])
     assert service.providers[0].name == "wikimedia"
+
+
+def test_search_photos_prefers_title_match_over_portrait():
+    """E2E animais 12/12: a busca do Commons devolveu retrato de marajá
+    e aquário de 1893 p/ um fato sobre gatos — o serviço de fotos pega
+    o 1º da lista, sem checar relevância. O título do arquivo é o
+    sinal: quem tem palavra da busca no título vem primeiro."""
+    payload = {
+        "query": {
+            "pages": {
+                "1": {
+                    "title": "File:Portrait painting of Maharaja Ranjit Singh.jpg",
+                    "imageinfo": [{
+                        "url": "https://upload.wikimedia.org/maharaja.jpg",
+                        "mime": "image/jpeg", "width": 1080, "height": 1920,
+                    }],
+                },
+                "2": {
+                    "title": "File:Cute cat.jpg",
+                    "imageinfo": [{
+                        "url": "https://upload.wikimedia.org/cutecat.jpg",
+                        "mime": "image/jpeg", "width": 1920, "height": 1080,
+                    }],
+                },
+            }
+        }
+    }
+    provider = WikimediaCommonsProvider(opener=_fake_opener_factory(payload))
+    photos = provider.search_photos("cat sweet taste")
+    assert photos[0].clip_id == "Cute_cat.jpg"
+    assert photos[1].clip_id == "Portrait_painting_of_Maharaja_Ranjit_Singh.jpg"

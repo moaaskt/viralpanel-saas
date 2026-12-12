@@ -33,6 +33,31 @@ USER_AGENT = (
 PHOTO_MIMES = ("image/jpeg", "image/png")
 
 
+def _title_match_score(title: str, query: str) -> int:
+    """Quantas palavras da busca aparecem no título do arquivo.
+
+    A busca do Commons é full-text (descrição, categorias): uma busca
+    por "sweet taste" devolve foto de sobremesa, retrato de marajá e
+    aquário de 1893 — tudo com alguma palavra na descrição. O título
+    do arquivo é o sinal mais confiável de que a imagem é sobre o
+    assunto ("Confused cat.jpg" vs. "Portrait painting of Maharaja
+    Ranjit Singh").
+    """
+    import re
+
+    def words(text: str) -> set[str]:
+        return set(re.findall(r"[a-zà-ú0-9]+", text.lower()))
+
+    title_words = words(title.replace("File:", ""))
+    return sum(1 for w in words(query) if w in title_words)
+
+
+def _rank_key(clip: Clip, query: str) -> tuple:
+    # Relevância do título primeiro; retrato depois (o pick_best_clip
+    # exige retrato); altura perto de 1080 por último.
+    return (-_title_match_score(clip.clip_id, query), not clip.is_portrait, abs(clip.height - 1080))
+
+
 class WikimediaCommonsProvider(BrollProvider):
     """B-roll do Wikimedia Commons, sem chave."""
 
@@ -102,14 +127,12 @@ class WikimediaCommonsProvider(BrollProvider):
 
     def search(self, query, orientation="portrait", per_page=10, min_duration=None):
         clips = self._clips(query, "video", False, per_page * 2)
-        # Retrato primeiro (o pick_best_clip exige retrato); paisagem fica
-        # fora — igual ao comportamento com Pexels.
-        clips.sort(key=lambda c: (not c.is_portrait, abs(c.height - 1080)))
+        clips.sort(key=lambda c: _rank_key(c, query))
         return clips[:per_page]
 
     def search_photos(self, query, orientation="portrait", per_page=5):
         clips = self._clips(query, "bitmap", True, per_page * 2)
-        clips.sort(key=lambda c: (not c.is_portrait, abs(c.height - 1080)))
+        clips.sort(key=lambda c: _rank_key(c, query))
         return clips[:per_page]
 
     def download(self, clip: Clip, dest_path: Path) -> Path:

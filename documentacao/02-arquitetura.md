@@ -33,17 +33,33 @@ Worker Celery (src/viralpanel/tasks.py) ───┘
   `fase-2-3-seguranca-multitenant` esses endpoints passam a exigir
   JWT (S1).
 - **Banco:** `src/viralpanel/database.py`, `src/viralpanel/models.py`,
-  migrations em `alembic/versions/` (`001_initial_schema.py`,
-  `002_add_metadata_json_to_scripts.py`,
-  `003_add_status_to_assets.py`). ⚠️ As fases 1 e 2–3 criaram
-  migrations novas em branches separadas, com o **mesmo número
-  004** — ver `README.md` e `10-plano-claude-estado.md`. Não rode
-  `alembic upgrade head` misturando as branches antes de
-  reconciliar as migrations no merge.
+  migrations em `alembic/versions/` (001–012, cabeça única `012`).
+  As fases 1 e 2–3 haviam criado migrations com o mesmo número 004 —
+  reconciliadas no merge de 12/12/2026 (renumeração 005–008, ver
+  `10-plano-claude-estado.md`).
 - **Fila:** Celery + Redis (`src/viralpanel/celery_app.py`).
   A esteira é disparada por `trigger_daily_pipeline(niche=...)` em
   `src/viralpanel/tasks.py` — a trava é por nicho e por dia
   (`daily:<data>:<nicho>`), e o nicho é gravado em `run_metadata`.
+  **Fase 4 (E1/E2, 12/12/2026):** filas separadas por tipo de tarefa
+  (`discovery`, `render`, `publish`, `default`), com workers
+  separados no `docker-compose.yml` (render com `--concurrency=1`,
+  publish com worker dedicado); `visibility_timeout` de 4 h no Redis
+  e `soft_time_limit`/`time_limit` por tarefa (a esteira tolera até
+  90 min sem ser reentregue).
+- **Armazenamento (E3, fase 4, 12/12/2026):** `src/viralpanel/storage.py`
+  tem a abstração `StorageBackend` — disco local (padrão, comportamento
+  atual) ou S3/R2 (`STORAGE_BACKEND=s3`, bucket em `STORAGE_S3_BUCKET`,
+  endpoint em `STORAGE_S3_ENDPOINT_URL`). O banco guarda a chave do
+  objeto (`runs/<run_id>/assets/<arquivo>`); quem precisa do arquivo
+  em disco (FFmpeg, publicadores) materializa uma cópia local com
+  `materialize()`; o front baixa por URL pré-assinada
+  (`GET /api/media/sign`).
+- **Aprovação por canal (E4, fase 4, 12/12/2026):** `channels` tem
+  `approval_mode` (`manual` | `auto`), `auto_min_score` e
+  `telegram_chat_id`. No modo automático, a aprovação é sozinha quando
+  as regras objetivas passam (vídeo animado validado + score mínimo);
+  se reprovar, cai no fluxo manual.
 - **Configuração:** `.env` na raiz (nunca vai para o git) e
   `config/niches.yaml`, `config/scoring.yaml`,
   `config/channels/zunto.yaml`.
@@ -71,9 +87,11 @@ correto da tabela; versões anteriores desta documentação diziam
 > (`id`, `asset_id`, `platform`, `scheduled_for`, `published_at`,
 > `url`, `status`). Ela **não** guarda tema, gancho, voz e avatar:
 > esse contexto é montado na leitura (enriquecimento), não gravado
-> na linha. A Fase 4 (E6, ainda não feita) decide se grava esses
-> campos na publicação ou se mantém o enriquecimento na leitura e
-> corrige a documentação — esta correção já foi feita aqui.
+> na linha. **Fase 4 (E6, 12/12/2026, migration 012 — decisão: gravar,
+> opção A):** a publicação agora grava `niche`, `channel_id`, `hook`,
+> `voice` e `avatar`; a leitura prefere o contexto gravado e só usa
+> a cadeia Asset → Script quando a linha é antiga. `GET /api/publications`
+> filtra por `niche` e `channel_id` no banco.
 
 ## Esteira (resumo)
 

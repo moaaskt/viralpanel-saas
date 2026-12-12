@@ -8,10 +8,10 @@
 
 | Rede | API / forma de postar | Estado (12/12/2026) |
 |---|---|---|
-| TikTok | Content Posting API v2 (init + chunked PUT + status poll) — `src/viralpanel/publishing/tiktok.py` | App em **Sandbox, não auditado**: pela API só posta como privado (`SELF_ONLY`). Post público via API exige aprovação do app / token de produção (domínio verificado, ToS/Privacidade, revisão). Até lá, post público é manual (TikTok Studio/app). |
-| YouTube | YouTube Data API v3 — `src/viralpanel/publishing/youtube.py` | Funciona; agendamento nativo. O refresh token expira em ~7 dias porque o app Google está em modo de teste — precisa publicar/verificar o app Google para um token durável. |
-| Facebook | Meta Graph API — `src/viralpanel/publishing/facebook.py` | Token de Página expirou em 09/12/2026 (erro OAuth 190). Geração de token novo em andamento no Meta for Developers (app Zunto!, Graph API Explorer). Sem refresh automático no código. |
-| Instagram | Meta Graph API — `src/viralpanel/publishing/instagram.py` | Bloqueado no checkpoint do Facebook; postagem é manual pelo Moacir. |
+| TikTok | Content Posting API v2 (init + chunked PUT + status poll) — `src/viralpanel/publishing/tiktok.py` | App em **Sandbox, não auditado**: pela API só posta como privado (`SELF_ONLY`). Post público via API exige aprovação do app / token de produção (domínio verificado, ToS/Privacidade, revisão). Até lá, post público é manual (TikTok Studio/app). **X4 (fase 5, 12/12/2026):** o dispatch cronometrado virou a task do Celery `viralpanel.tasks.publish_tiktok_slot` (fila `publish`, com `eta`); o script solto continua só para vídeos avulsos. |
+| YouTube | YouTube Data API v3 — `src/viralpanel/publishing/youtube.py` | Funciona; agendamento nativo. O refresh token expira em ~7 dias porque o app Google está em modo de teste — precisa publicar/verificar o app Google para um token durável. Cota padrão: 10.000 unidades/dia; um upload custa 1.600 unidades (~6 vídeos/dia por projeto). **X3 (fase 5):** erro de token expirado (`invalid_grant`) marca a conexão como `expired` + alerta no Telegram (ver abaixo). |
+| Facebook | Meta Graph API — `src/viralpanel/publishing/facebook.py` | Token de Página expirou em 09/12/2026 (erro OAuth 190). Geração de token novo em andamento no Meta for Developers (app Zunto!, Graph API Explorer). **X5 (fase 5, 12/12/2026):** o erro 190 agora marca a conexão como `expired` com alerta no Telegram (antes falhava em silêncio a cada publicação). Token de longa duração ainda pendente: gerar token de usuário de longa duração e derivar dele o token de Página (que não expira). |
+| Instagram | Meta Graph API — `src/viralpanel/publishing/instagram.py` | Bloqueado no checkpoint do Facebook; postagem é manual pelo Moacir. **X5 (fase 5):** erro 190 também marca a conexão como `expired` + alerta. |
 
 ## Outras chaves
 
@@ -20,6 +20,19 @@ Ver `.env.example` (sem valores): `GEMINI_API_KEY`,
 `TIKTOK_*`, `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN`,
 `TELEGRAM_*`, `EDGE_TTS_VOICE`, `AVATAR_IMAGE_PATH`,
 `TIKTOK_COOKIES_PATH`.
+
+**Groq (fase 5, 12/12/2026):** o modelo padrão era
+`llama-3.3-70b-versatile`, aposentado pela Groq em 16/08/2026 (HTTP
+404 `model_not_found` em todas as execuções do E2E). O padrão agora é
+`openai/gpt-oss-120b`, o substituto recomendado pela Groq — verificado
+ao vivo em 12/12/2026 (HTTP 200). Ver ADR 0004.
+
+**Fonte de conteúdo (fase 5, 12/12/2026, ADR 0001 — decisão do
+Moacir):** o vídeo garimpado é só sinal de tema/estrutura; o vídeo
+final é original (roteiro novo + banco licenciado Pexels/Pixabay/
+Wikimedia ou gerado). Nunca republicar vídeo de terceiro. A decisão
+vive em código: `CONTENT_SOURCE_MODE` só aceita `original_only` e a
+cascata de b-roll rejeita provedores de vídeo de terceiro.
 
 ## Bloqueios conhecidos
 
@@ -34,17 +47,28 @@ Ver `.env.example` (sem valores): `GEMINI_API_KEY`,
    `fase-1b-video-animado`, mergida em 12/12/2026):** banco de vídeos gratuito
    (Pexels/Pixabay) como fonte principal e IA opcional
    (Gemini Omni Flash) só com teto de custo — orçamento padrão
-   **zero**. Sem chave real commitada.
+   **zero**. Sem chave real commitada. **Fase 5 (X6, 12/12/2026, ADR
+   0003):** o orçamento continua zero por decisão do Moacir — nenhuma
+   chamada paga acontece; o endpoint/modelo do Omni nunca foi validado
+   ao vivo e precisa ser revalidado antes do primeiro uso pago.
+   **Fase 5 (12/12/2026):** o Wikimedia Commons entrou como terceiro
+   provedor da cascata (sem chave, licença livre), então o b-roll
+   funciona mesmo sem chave Pexels/Pixabay.
 4. **Edge-TTS instável** — 403 intermitente; quando cai, não dá
    para regravar narração com a mesma voz (foi o caso do fato 5 do
-   vídeo de 12/12). ⚠️ **Plano do Claude (X2, fase 5, não feito):**
-   contratar TTS com SLA (ElevenLabs, Azure ou Google) e manter o
-   Edge só como último fallback.
+   vídeo de 12/12). **Fase 5 (X2, 12/12/2026, ADR 0002):** decisão do
+   Moacir — nenhum TTS pago contratado nesta fase; o Edge segue como
+   único provedor ativo (custo zero) e `TTS_PROVIDER` só aceita
+   `edge`/`xtts` (pedir outro sem implementação recusa a subida).
 5. **Tokens que expiram** — Facebook expirou 09/12; YouTube em
    modo de teste (~7 dias). Renovar antes de cada bateria de testes.
    ⚠️ **Fase 2–3 (M2, mergida em 12/12/2026):** conexões por canal com
    token criptografado (Fernet), renovação centralizada e alerta
-   quando expirado.
+   quando expirado. **Fase 5 (X3/X5, 12/12/2026):** erro de token
+   expirado na publicação (Meta 190, Google `invalid_grant`, TikTok
+   401) marca a conexão como `expired` + alerta no Telegram
+   (`publishing/auth.is_expired_token_error` +
+   `publishing/connections.mark_connection_expired`).
 6. **Instagram em checkpoint** — código vai para o 06, sem opção
    de WhatsApp; postagem manual.
 
