@@ -301,6 +301,8 @@ class PublishingService:
                     published_at=now_utc if final_status == "published" else None,
                     url=res.url,
                     status=final_status,
+                    # M3: a publicação herda o tenant do asset.
+                    tenant_id=getattr(asset, "tenant_id", None),
                 )
                 try:
                     db.add(pub_record)

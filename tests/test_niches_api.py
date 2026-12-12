@@ -16,7 +16,7 @@ from sqlalchemy.pool import StaticPool
 
 from viralpanel.api.app import create_app
 from viralpanel.database import get_db_session
-from viralpanel.models import Base
+from viralpanel.models import Base, DEFAULT_TENANT_ID
 
 EXPECTED_IDS = [
     "curiosidades",
@@ -113,7 +113,7 @@ def test_trigger_pipeline_with_valid_niche_forwards_niche(
     response = client.post("/api/runs/trigger", json={"niche": "animais"})
     assert response.status_code == 200
     assert response.json()["task_id"] == "mock-celery-task-nicho"
-    mock_celery_delay.assert_called_once_with(niche="animais")
+    mock_celery_delay.assert_called_once_with(niche="animais", tenant_id="tenant-default")
 
 
 @patch("viralpanel.tasks.trigger_daily_pipeline.delay")
@@ -141,4 +141,4 @@ def test_trigger_pipeline_without_niche_keeps_current_behavior(
     response = client.post("/api/runs/trigger")
     assert response.status_code == 200
     assert response.json()["task_id"] == "mock-celery-task-sem-nicho"
-    mock_celery_delay.assert_called_once_with()
+    mock_celery_delay.assert_called_once_with(tenant_id="tenant-default")

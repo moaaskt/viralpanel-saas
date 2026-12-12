@@ -21,7 +21,7 @@ from viralpanel.api.app import create_app
 from viralpanel.config import Settings
 from viralpanel.database import Base, get_db_session
 from viralpanel.idempotency import IdempotencyManager
-from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo
+from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo, DEFAULT_TENANT_ID
 from viralpanel.observability.pagination import (
     apply_list_query,
     resolve_list_query,
@@ -90,13 +90,14 @@ def _make_run(run_id, status="completed", stage="production", hours_ago=0,
         error_message=error,
         started_at=datetime.now(timezone.utc) - timedelta(hours=hours_ago),
         duration_seconds=12.5,
+        tenant_id=DEFAULT_TENANT_ID,
     )
 
 
 def _make_failed_publication(db_session, tmp_path, platform="facebook"):
     video_file = tmp_path / f"video-{platform}.mp4"
     video_file.write_bytes(b"MOCKMP4DATA")
-    src = SourceVideo(url=f"https://example.com/{platform}", author="zunto")
+    src = SourceVideo(url=f"https://example.com/{platform}", author="zunto", tenant_id=DEFAULT_TENANT_ID)
     db_session.add(src)
     db_session.flush()
     script = Script(
@@ -104,6 +105,7 @@ def _make_failed_publication(db_session, tmp_path, platform="facebook"):
         hook="Gancho de teste.",
         script_text="Texto.",
         metadata_json={"title": "Vídeo de teste"},
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(script)
     db_session.flush()
@@ -112,10 +114,11 @@ def _make_failed_publication(db_session, tmp_path, platform="facebook"):
         asset_type="final_video",
         file_path=str(video_file),
         duration_seconds=15.0,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(asset)
     db_session.flush()
-    pub = Publication(asset_id=asset.id, platform=platform, status="failed")
+    pub = Publication(asset_id=asset.id, platform=platform, status="failed", tenant_id=DEFAULT_TENANT_ID)
     db_session.add(pub)
     db_session.commit()
     return pub, asset, script
@@ -691,6 +694,7 @@ class _StubPublishingService:
             status="published",
             url="https://www.facebook.com/reel/2000000001",
             published_at=datetime.now(timezone.utc),
+            tenant_id=DEFAULT_TENANT_ID,
         )
         db.add(pub)
         db.commit()
@@ -796,6 +800,7 @@ def _setup_produced_video(db_session, tmp_path):
         author="creator",
         score=125.0,
         status="produced",
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(src)
     db_session.flush()
@@ -805,6 +810,7 @@ def _setup_produced_video(db_session, tmp_path):
         script_text="Texto completo.",
         version=1,
         metadata_json={"title": "Vídeo de teste"},
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(script)
     db_session.flush()
@@ -813,6 +819,7 @@ def _setup_produced_video(db_session, tmp_path):
         asset_type="final_video",
         file_path=str(video_file),
         duration_seconds=15.0,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(asset)
     db_session.flush()
@@ -820,6 +827,7 @@ def _setup_produced_video(db_session, tmp_path):
         stage="supervision",
         status="running",
         run_metadata={"final_asset_id": asset.id, "selected_video_id": src.id},
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(run)
     db_session.commit()

@@ -28,7 +28,7 @@ from viralpanel.api.schemas import (
 from viralpanel.config import get_settings
 from viralpanel.database import get_db_session
 from viralpanel.idempotency import IdempotencyManager
-from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo
+from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo, User
 from viralpanel.niches import get_niche, load_niches
 from viralpanel.observability.pagination import (
     TOTAL_COUNT_HEADER,
@@ -189,29 +189,64 @@ def get_health(db: Session = Depends(get_db_session)) -> HealthResponse:
 
 
 @router.get("/stats", response_model=StatsResponse)
-def get_stats(db: Session = Depends(get_db_session)) -> StatsResponse:
-    """Return aggregated platform metrics."""
-    total_runs = db.scalar(select(func.count(PipelineRun.id))) or 0
+def get_stats(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> StatsResponse:
+    """Return aggregated platform metrics (só do tenant do usuário — M3)."""
+    total_runs = (
+        db.scalar(
+            select(func.count(PipelineRun.id)).where(
+                PipelineRun.tenant_id == user.tenant_id
+            )
+        )
+        or 0
+    )
     successful_runs = (
         db.scalar(
-            select(func.count(PipelineRun.id)).where(PipelineRun.status == "completed")
+            select(func.count(PipelineRun.id)).where(
+                PipelineRun.status == "completed",
+                PipelineRun.tenant_id == user.tenant_id,
+            )
         )
         or 0
     )
     failed_runs = (
         db.scalar(
-            select(func.count(PipelineRun.id)).where(PipelineRun.status == "failed")
+            select(func.count(PipelineRun.id)).where(
+                PipelineRun.status == "failed",
+                PipelineRun.tenant_id == user.tenant_id,
+            )
         )
         or 0
     )
-    total_videos = db.scalar(select(func.count(SourceVideo.id))) or 0
-    total_scripts = db.scalar(select(func.count(Script.id))) or 0
-    total_publications = db.scalar(select(func.count(Publication.id))) or 0
+    total_videos = (
+        db.scalar(
+            select(func.count(SourceVideo.id)).where(
+                SourceVideo.tenant_id == user.tenant_id
+            )
+        )
+        or 0
+    )
+    total_scripts = (
+        db.scalar(
+            select(func.count(Script.id)).where(Script.tenant_id == user.tenant_id)
+        )
+        or 0
+    )
+    total_publications = (
+        db.scalar(
+            select(func.count(Publication.id)).where(
+                Publication.tenant_id == user.tenant_id
+            )
+        )
+        or 0
+    )
 
     pub_by_platform_rows = db.execute(
-        select(Publication.platform, func.count(Publication.id)).group_by(
-            Publication.platform
-        )
+        select(Publication.platform, func.count(Publication.id))
+        .where(Publication.tenant_id == user.tenant_id)
+        .group_by(Publication.platform)
     ).all()
     pubs_dict = {str(platform): count for platform, count in pub_by_platform_rows}
 
@@ -237,15 +272,16 @@ def list_runs(
     sort_dir: str = Query(default="desc"),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[PipelineRun]:
     """List execution pipeline runs ordered by start time desc.
 
     Antes de listar, reconcilia runs travadas (sem progresso há mais de
     30 min): elas passam a aparecer como falha com o motivo, em vez de
     ficarem "Em Andamento" para sempre. O total vai no header
-    ``X-Total-Count``.
+    ``X-Total-Count``. Só as runs do tenant do usuário (M3).
     """
-    mark_stale_runs_failed(db)
+    mark_stale_runs_failed(db, tenant_id=user.tenant_id)
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -256,7 +292,7 @@ def list_runs(
         allowed_sorts=RUN_SORTS,
         default_sort="started_at",
     )
-    stmt = select(PipelineRun)
+    stmt = select(PipelineRun).where(PipelineRun.tenant_id == user.tenant_id)
     if status_filter:
         stmt = stmt.where(PipelineRun.status == status_filter)
     rows, total = apply_list_query(db, stmt, list_query)
@@ -265,10 +301,14 @@ def list_runs(
 
 
 @router.get("/runs/{run_id}", response_model=PipelineRunSchema)
-def get_run(run_id: str, db: Session = Depends(get_db_session)) -> PipelineRun:
-    """Get single pipeline run detail."""
+def get_run(
+    run_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> PipelineRun:
+    """Get single pipeline run detail (404 se for de outro tenant — M3)."""
     run = db.get(PipelineRun, run_id)
-    if not run:
+    if not run or run.tenant_id != user.tenant_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Pipeline run {run_id} not found",
@@ -303,6 +343,7 @@ def get_niche_api(niche_id: str) -> NicheSchema:
 def trigger_pipeline(
     body: Optional[TriggerPipelineRequest] = None,
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> TriggerResponse:
     """Trigger the daily automation pipeline manually via Celery.
 
@@ -328,12 +369,14 @@ def trigger_pipeline(
                 detail=str(exc),
             )
     try:
-        mark_stale_runs_failed(db)
+        mark_stale_runs_failed(db, tenant_id=user.tenant_id)
         from viralpanel.tasks import trigger_daily_pipeline
         if niche is not None:
-            task = trigger_daily_pipeline.delay(niche=niche)
+            task = trigger_daily_pipeline.delay(
+                niche=niche, tenant_id=user.tenant_id
+            )
         else:
-            task = trigger_daily_pipeline.delay()
+            task = trigger_daily_pipeline.delay(tenant_id=user.tenant_id)
         return TriggerResponse(
             task_id=str(task.id),
             message="Esteira diária disparada com sucesso na fila Celery.",
@@ -356,8 +399,9 @@ def list_videos(
     sort_dir: str = Query(default="desc"),
     status_filter: Optional[str] = Query(None, alias="status"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[SourceVideo]:
-    """List discovered source videos."""
+    """List discovered source videos (só do tenant do usuário — M3)."""
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -368,7 +412,7 @@ def list_videos(
         allowed_sorts=VIDEO_SORTS,
         default_sort="score",
     )
-    stmt = select(SourceVideo)
+    stmt = select(SourceVideo).where(SourceVideo.tenant_id == user.tenant_id)
     if status_filter:
         stmt = stmt.where(SourceVideo.status == status_filter)
     rows, total = apply_list_query(db, stmt, list_query)
@@ -387,8 +431,9 @@ def list_scripts(
     sort_by: str | None = Query(default=None),
     sort_dir: str = Query(default="desc"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[Script]:
-    """List generated scripts."""
+    """List generated scripts (só do tenant do usuário — M3)."""
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -399,7 +444,7 @@ def list_scripts(
         allowed_sorts=SCRIPT_SORTS,
         default_sort="created_at",
     )
-    stmt = select(Script)
+    stmt = select(Script).where(Script.tenant_id == user.tenant_id)
     if source_video_id:
         stmt = stmt.where(Script.source_video_id == source_video_id)
     rows, total = apply_list_query(db, stmt, list_query)
@@ -420,8 +465,9 @@ def list_publications(
     sort_by: str | None = Query(default=None),
     sort_dir: str = Query(default="desc"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[PublicationSchema]:
-    """List publications and schedules.
+    """List publications and schedules (só do tenant do usuário — M3).
 
     Enriquece cada linha com tema, gancho, voz e avatar da cadeia
     Asset -> Script, para a tela de Publicações espelhar o histórico
@@ -438,7 +484,7 @@ def list_publications(
         allowed_sorts=PUBLICATION_SORTS,
         default_sort="published_at",
     )
-    stmt = select(Publication)
+    stmt = select(Publication).where(Publication.tenant_id == user.tenant_id)
     if asset_id:
         stmt = stmt.where(Publication.asset_id == asset_id)
     if platform:
@@ -462,8 +508,9 @@ def list_assets(
     sort_by: str | None = Query(default=None),
     sort_dir: str = Query(default="desc"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[Asset]:
-    """List generated assets (audio, avatar, final video)."""
+    """List generated assets (só do tenant do usuário — M3)."""
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -474,7 +521,7 @@ def list_assets(
         allowed_sorts=ASSET_SORTS,
         default_sort="created_at",
     )
-    stmt = select(Asset)
+    stmt = select(Asset).where(Asset.tenant_id == user.tenant_id)
     if script_id:
         stmt = stmt.where(Asset.script_id == script_id)
     if asset_type:

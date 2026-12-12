@@ -12,7 +12,7 @@ from viralpanel.api import routes
 from viralpanel.api.app import create_app
 from viralpanel.config import Settings
 from viralpanel.database import get_db_session
-from viralpanel.models import Asset, Base, PipelineRun, Publication, Script, SourceVideo
+from viralpanel.models import Asset, Base, PipelineRun, Publication, Script, SourceVideo, DEFAULT_TENANT_ID
 
 
 @pytest.fixture(name="db_session")
@@ -76,6 +76,7 @@ def test_api_runs_crud_and_stats(client, db_session):
         stage="publishing",
         status="completed",
         duration_seconds=12.5,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     run2 = PipelineRun(
         id="run-002",
@@ -83,6 +84,7 @@ def test_api_runs_crud_and_stats(client, db_session):
         status="failed",
         error_message="Test failure",
         duration_seconds=5.0,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add_all([run1, run2])
     db_session.commit()
@@ -120,6 +122,7 @@ def test_api_videos_scripts_and_assets(client, db_session):
         metrics={"views": 150000, "likes": 18000},
         score=88.5,
         status="selected",
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(video)
     db_session.flush()
@@ -135,6 +138,7 @@ def test_api_videos_scripts_and_assets(client, db_session):
             "closing_thought": "Você não sabia. Agora sabe.",
             "cta": "Salva esse vídeo.",
         },
+        tenant_id=DEFAULT_TENANT_ID,
     )
     script_without_meta = Script(
         id="sc-2",
@@ -143,6 +147,7 @@ def test_api_videos_scripts_and_assets(client, db_session):
         script_text="Texto sem metadata.",
         version=2,
         metadata_json=None,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add_all([script, script_without_meta])
     db_session.flush()
@@ -153,6 +158,7 @@ def test_api_videos_scripts_and_assets(client, db_session):
         asset_type="final_video",
         file_path="/tmp/test_final.mp4",
         duration_seconds=42.0,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     pub = Publication(
         id="pb-1",
@@ -161,6 +167,7 @@ def test_api_videos_scripts_and_assets(client, db_session):
         status="published",
         url="https://tiktok.com/@me/video/999",
         published_at=datetime.now(timezone.utc),
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add_all([asset, pub])
     db_session.commit()
@@ -311,6 +318,7 @@ def _seed_webhook_run(db_session, run_id: str = "run-wh-1") -> tuple[str, str, s
         author="@zunto",
         score=95.0,
         status="awaiting_approval",
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(video)
     db_session.flush()
@@ -321,6 +329,7 @@ def _seed_webhook_run(db_session, run_id: str = "run-wh-1") -> tuple[str, str, s
         hook="Você sabia disso?",
         script_text="Texto científico completo.",
         version=1,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(script)
     db_session.flush()
@@ -331,6 +340,7 @@ def _seed_webhook_run(db_session, run_id: str = "run-wh-1") -> tuple[str, str, s
         asset_type="final_video",
         file_path="/tmp/final_wh.mp4",
         duration_seconds=30.0,
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(asset)
     db_session.flush()
@@ -344,6 +354,7 @@ def _seed_webhook_run(db_session, run_id: str = "run-wh-1") -> tuple[str, str, s
             "selected_video_id": video.id,
             "approval_status": "awaiting_approval",
         },
+        tenant_id=DEFAULT_TENANT_ID,
     )
     db_session.add(run)
     db_session.commit()

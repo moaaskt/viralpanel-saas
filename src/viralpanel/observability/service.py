@@ -93,8 +93,12 @@ class ObservabilityService:
         self._inspector = inspector
         self._queue_probe = queue_probe
 
-    def get_overview(self, db: Session) -> OverviewSchema:
-        """Retrato geral: componentes, fila, runs em andamento e última run."""
+    def get_overview(self, db: Session, tenant_id: str | None = None) -> OverviewSchema:
+        """Retrato geral: componentes, fila, runs em andamento e última run.
+
+        Com ``tenant_id`` (M3), as contagens e a última run são só daquele
+        tenant; a saúde dos componentes e da fila é global (infra).
+        """
         started = time.monotonic()
         components: list[ComponentHealthSchema] = []
         probe_by_name: dict[str, str] = {}
@@ -126,36 +130,35 @@ class ObservabilityService:
         )
 
         try:
-            running_runs = (
-                db.scalar(
-                    select(func.count(PipelineRun.id)).where(
-                        PipelineRun.status == "running"
-                    )
-                )
-                or 0
+            running_stmt = select(func.count(PipelineRun.id)).where(
+                PipelineRun.status == "running"
             )
+            if tenant_id is not None:
+                running_stmt = running_stmt.where(
+                    PipelineRun.tenant_id == tenant_id
+                )
+            running_runs = db.scalar(running_stmt) or 0
         except Exception:  # noqa: BLE001 - banco fora: retrato parcial
             running_runs = 0
         try:
             since = datetime.now(timezone.utc) - timedelta(hours=24)
-            failed_24h = (
-                db.scalar(
-                    select(func.count(PipelineRun.id)).where(
-                        PipelineRun.status == "failed",
-                        PipelineRun.started_at >= since,
-                    )
-                )
-                or 0
+            failed_stmt = select(func.count(PipelineRun.id)).where(
+                PipelineRun.status == "failed",
+                PipelineRun.started_at >= since,
             )
+            if tenant_id is not None:
+                failed_stmt = failed_stmt.where(
+                    PipelineRun.tenant_id == tenant_id
+                )
+            failed_24h = db.scalar(failed_stmt) or 0
         except Exception:  # noqa: BLE001 - banco fora: retrato parcial
             failed_24h = 0
         last_run = None
         try:
-            last = db.scalars(
-                select(PipelineRun)
-                .order_by(PipelineRun.started_at.desc())
-                .limit(1)
-            ).first()
+            last_stmt = select(PipelineRun).order_by(PipelineRun.started_at.desc())
+            if tenant_id is not None:
+                last_stmt = last_stmt.where(PipelineRun.tenant_id == tenant_id)
+            last = db.scalars(last_stmt.limit(1)).first()
             if last is not None:
                 last_run = PipelineRunSchema.model_validate(last)
         except Exception:  # noqa: BLE001 - banco fora: retrato parcial
@@ -232,10 +235,11 @@ class ObservabilityService:
         )
 
     def get_failures(
-        self, db: Session, list_query: ListQuery
+        self, db: Session, list_query: ListQuery, tenant_id: str | None = None
     ) -> tuple[list[FailureItemSchema], int]:
         """Últimas runs e publicações com falha, mescladas por data.
 
+        Com ``tenant_id`` (M3), só as falhas daquele tenant aparecem.
         Publicação não guarda o motivo nem a hora da falha (só o status):
         a hora usada é a criação do asset e o motivo fica vazio — a tela
         mostra "motivo não registrado (ver logs)". A limitação está
@@ -244,12 +248,17 @@ class ObservabilityService:
         """
         items: list[FailureItemSchema] = []
         try:
-            failed_runs = db.scalars(
+            failed_runs_stmt = (
                 select(PipelineRun)
                 .where(PipelineRun.status == "failed")
                 .order_by(PipelineRun.started_at.desc())
                 .limit(FAILURES_FETCH_CAP)
-            ).all()
+            )
+            if tenant_id is not None:
+                failed_runs_stmt = failed_runs_stmt.where(
+                    PipelineRun.tenant_id == tenant_id
+                )
+            failed_runs = db.scalars(failed_runs_stmt).all()
         except Exception:  # noqa: BLE001 - banco fora: lista parcial
             failed_runs = []
         for run in failed_runs:
@@ -268,11 +277,16 @@ class ObservabilityService:
                 )
             )
         try:
-            failed_pubs = db.scalars(
+            failed_pubs_stmt = (
                 select(Publication)
                 .where(Publication.status == "failed")
                 .limit(FAILURES_FETCH_CAP)
-            ).all()
+            )
+            if tenant_id is not None:
+                failed_pubs_stmt = failed_pubs_stmt.where(
+                    Publication.tenant_id == tenant_id
+                )
+            failed_pubs = db.scalars(failed_pubs_stmt).all()
         except Exception:  # noqa: BLE001 - banco fora: lista parcial
             failed_pubs = []
         for pub in failed_pubs:

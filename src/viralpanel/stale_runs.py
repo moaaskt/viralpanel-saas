@@ -89,14 +89,20 @@ def find_stale_runs(
     *,
     stale_after_minutes: int = STALE_AFTER_MINUTES,
     now: datetime | None = None,
+    tenant_id: str | None = None,
 ) -> list[PipelineRun]:
-    """Runs com status ``running`` sem progresso além do limite."""
+    """Runs com status ``running`` sem progresso além do limite.
+
+    Com ``tenant_id`` (M3), só reconcilia as runs daquele tenant — um
+    usuário nunca marca como falha a run de outro tenant.
+    """
     now = _as_utc(now) or datetime.now(timezone.utc)
     cutoff = now - timedelta(minutes=stale_after_minutes)
+    stmt = select(PipelineRun).where(PipelineRun.status == "running")
+    if tenant_id is not None:
+        stmt = stmt.where(PipelineRun.tenant_id == tenant_id)
     stale: list[PipelineRun] = []
-    for run in db.scalars(
-        select(PipelineRun).where(PipelineRun.status == "running")
-    ).all():
+    for run in db.scalars(stmt).all():
         last = _last_activity_at(run)
         if last is not None and last < cutoff:
             stale.append(run)
@@ -108,6 +114,7 @@ def mark_stale_runs_failed(
     *,
     stale_after_minutes: int = STALE_AFTER_MINUTES,
     now: datetime | None = None,
+    tenant_id: str | None = None,
 ) -> list[PipelineRun]:
     """Marca as runs travadas como ``failed`` com motivo claro.
 
@@ -116,7 +123,9 @@ def mark_stale_runs_failed(
     """
     now = _as_utc(now) or datetime.now(timezone.utc)
     marked: list[PipelineRun] = []
-    for run in find_stale_runs(db, stale_after_minutes=stale_after_minutes, now=now):
+    for run in find_stale_runs(
+        db, stale_after_minutes=stale_after_minutes, now=now, tenant_id=tenant_id
+    ):
         last = _last_activity_at(run)
         run.status = "failed"
         run.error_message = STALE_FAILURE_REASON.format(minutes=stale_after_minutes)

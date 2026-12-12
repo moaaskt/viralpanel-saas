@@ -107,7 +107,10 @@ def retry_failed_run(
             f"(status atual: {original.status})."
         )
     running = db.scalars(
-        select(PipelineRun).where(PipelineRun.status == "running")
+        select(PipelineRun).where(
+            PipelineRun.status == "running",
+            PipelineRun.tenant_id == original.tenant_id,
+        )
     ).first()
     if running is not None:
         raise RetryConflictError(
@@ -123,6 +126,7 @@ def retry_failed_run(
     new_run = PipelineRun(
         stage="init",
         status="running",
+        tenant_id=original.tenant_id,
         run_metadata={
             "retry_of": original.id,
             "retry_origin": origin,
@@ -138,7 +142,9 @@ def retry_failed_run(
         from viralpanel.tasks import trigger_daily_pipeline
 
         task = trigger_daily_pipeline.delay(
-            existing_run_id=new_run.id, force=True
+            existing_run_id=new_run.id,
+            force=True,
+            tenant_id=original.tenant_id,
         )
         task_id = str(task.id)
         meta = dict(new_run.run_metadata or {})

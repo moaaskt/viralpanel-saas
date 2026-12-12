@@ -453,6 +453,58 @@ def _run_pipeline(
     return summary
 
 
+def _stamp_run_tenant(db: Session, run: PipelineRun, tenant_id: str | None) -> None:
+    """M3: carimba tenant_id nas linhas criadas pela run (vídeo, roteiro,
+    asset, publicação), pela cadeia claimed_run_id -> script -> asset.
+
+    A esteira cria as linhas sem saber de tenant; o carimbo acontece no
+    fim da execução da task (e no retry), sem tocar em linhas que já
+    tenham tenant (nunca sobrescreve).
+    """
+    if not tenant_id:
+        return
+    video_ids = db.scalars(
+        select(SourceVideo.id).where(SourceVideo.claimed_run_id == run.id)
+    ).all()
+    if video_ids:
+        db.execute(
+            SourceVideo.__table__.update()
+            .where(SourceVideo.id.in_(video_ids))
+            .where(SourceVideo.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+        script_ids = db.scalars(
+            select(Script.id).where(Script.source_video_id.in_(video_ids))
+        ).all()
+    else:
+        script_ids = []
+    if script_ids:
+        db.execute(
+            Script.__table__.update()
+            .where(Script.id.in_(script_ids))
+            .where(Script.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+        asset_ids = db.scalars(
+            select(Asset.id).where(Asset.script_id.in_(script_ids))
+        ).all()
+    else:
+        asset_ids = []
+    if asset_ids:
+        db.execute(
+            Asset.__table__.update()
+            .where(Asset.id.in_(asset_ids))
+            .where(Asset.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+        db.execute(
+            Publication.__table__.update()
+            .where(Publication.asset_id.in_(asset_ids))
+            .where(Publication.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+
+
 @celery_app.task(
     name="viralpanel.tasks.trigger_daily_pipeline",
     bind=True,
@@ -475,6 +527,7 @@ def trigger_daily_pipeline(
     existing_run_id: str | None = None,
     force: bool = False,
     niche: str | None = None,
+    tenant_id: str | None = None,
 ):
     """Executa a esteira diária (ou retoma/retenta uma run existente).
 
@@ -485,6 +538,10 @@ def trigger_daily_pipeline(
     ``niche`` é o id de um nicho do SaaS (config/niches.yaml): a esteira
     garimpa, roteiriza e legenda com tema, tom da voz e cor da legenda
     daquele nicho. Sem nicho, usa o Zunto (curiosidades).
+
+    ``tenant_id`` (M3) isola a run e as linhas que ela cria no tenant do
+    usuário que disparou; a trava diária também leva o tenant, para dois
+    tenants dispararem o mesmo nicho no mesmo dia sem colidir.
     """
     if stop_after is not None and stop_after != "production":
         raise ValueError(f"Unsupported stop_after stage: {stop_after}")
@@ -492,8 +549,10 @@ def trigger_daily_pipeline(
     run_date = run_date or date.today().isoformat()
     locker = locker or IdempotencyManager()
     key = f"daily:{run_date}"
+    if tenant_id is not None:
+        key = f"{key}:{tenant_id}"
     if niche is not None:
-        key = f"daily:{run_date}:{niche}"
+        key = f"{key}:{niche}"
     lock_acquired = False
     if not force:
         lock_acquired = locker.acquire_lock(key, ttl_seconds=6 * 3600)
@@ -548,7 +607,12 @@ def trigger_daily_pipeline(
                 init_meta["stop_after"] = stop_after
             if req_id:
                 init_meta["celery_task_id"] = req_id
-            run = PipelineRun(stage="init", status="running", run_metadata=init_meta)
+            run = PipelineRun(
+                stage="init",
+                status="running",
+                run_metadata=init_meta,
+                tenant_id=tenant_id,
+            )
             db.add(run)
             db.commit()
 
@@ -577,6 +641,7 @@ def trigger_daily_pipeline(
             raise
         finally:
             run.duration_seconds = time.monotonic() - start
+            _stamp_run_tenant(db, run, tenant_id)
             db.commit()
         meta = run.run_metadata or {}
         return {
