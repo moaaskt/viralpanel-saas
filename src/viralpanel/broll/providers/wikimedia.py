@@ -1,0 +1,119 @@
+"""Provedor de b-roll Wikimedia Commons (sem chave, licença livre).
+
+Terceiro na cascata (V3), depois de Pexels e Pixabay: entra quando não
+há chave de banco comercial configurada — caso deste ambiente, onde
+não existe nenhuma chave Pexels/Pixabay. Só devolve arquivos com
+licença livre (CC BY-SA / domínio público, conforme a página do
+arquivo) e nunca hotlink: o arquivo é baixado para o armazenamento
+local, como os demais provedores.
+
+Vídeos: busca ``filetype:video`` e só aceita retrato (o ``pick_best_clip``
+exige retrato); fotos: JPEG/PNG (GIF/WebP quebram o zoompan da
+montagem — o Pexels só devolve JPG — então ficam fora).
+
+Extraído de ``scripts/e2e_nicho_animais_telegram.py``, onde nasceu como
+provedor de teste do E2E de 12/12/2026.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from viralpanel.broll.providers import BrollProvider, Clip
+
+#: Identificação nas requisições ao Commons (boas práticas da API).
+USER_AGENT = (
+    "ViralPanel-SaaS/0.1 (teste interno; contato: moacirneto59@gmail.com)"
+)
+
+#: Mimes de foto aceitos pela montagem (zoompan).
+PHOTO_MIMES = ("image/jpeg", "image/png")
+
+
+class WikimediaCommonsProvider(BrollProvider):
+    """B-roll do Wikimedia Commons, sem chave."""
+
+    name = "wikimedia"
+
+    def __init__(self, user_agent: str = USER_AGENT, opener=None):
+        self.user_agent = user_agent
+        self._opener = opener or urllib.request.urlopen
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    def _query(self, query: str, namespace: int, limit: int, filetype: str):
+        params = {
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrsearch": f"{query} filetype:{filetype}",
+            "gsrnamespace": str(namespace),
+            "gsrlimit": str(limit),
+            "prop": "imageinfo|videoinfo",
+            "iiprop": "url|size|mime",
+            "viprop": "derivatives",
+        }
+        url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"User-Agent": self.user_agent})
+        with self._opener(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _clips(self, query: str, filetype: str, is_photo: bool, limit: int):
+        data = self._query(query, 6, limit, filetype)
+        pages = (data.get("query") or {}).get("pages") or {}
+        clips: list[Clip] = []
+        for page in pages.values():
+            info = (page.get("imageinfo") or [{}])[0]
+            url = info.get("url") or ""
+            mime = info.get("mime") or ""
+            if not url:
+                continue
+            if is_photo and mime not in PHOTO_MIMES:
+                continue
+            if not is_photo and not mime.startswith("video/"):
+                continue
+            width = int(info.get("width") or 0)
+            height = int(info.get("height") or 0)
+            duration = 0.0
+            for v in page.get("videoinfo") or []:
+                duration = float(v.get("duration") or 0.0)
+                break
+            title = page.get("title") or url
+            clips.append(
+                Clip(
+                    provider=self.name,
+                    clip_id=title.replace("File:", "").replace(" ", "_"),
+                    page_url=f"https://commons.wikimedia.org/wiki/{urllib.parse.quote(title)}",
+                    author=str((info.get("extmetadata") or {}).get("Artist", {}).get("value", "Wikimedia Commons")),
+                    license="CC BY-SA / domínio público (ver página do arquivo)",
+                    file_url=url,
+                    width=width,
+                    height=height,
+                    duration=duration,
+                    is_photo=is_photo,
+                )
+            )
+        return clips
+
+    def search(self, query, orientation="portrait", per_page=10, min_duration=None):
+        clips = self._clips(query, "video", False, per_page * 2)
+        # Retrato primeiro (o pick_best_clip exige retrato); paisagem fica
+        # fora — igual ao comportamento com Pexels.
+        clips.sort(key=lambda c: (not c.is_portrait, abs(c.height - 1080)))
+        return clips[:per_page]
+
+    def search_photos(self, query, orientation="portrait", per_page=5):
+        clips = self._clips(query, "bitmap", True, per_page * 2)
+        clips.sort(key=lambda c: (not c.is_portrait, abs(c.height - 1080)))
+        return clips[:per_page]
+
+    def download(self, clip: Clip, dest_path: Path) -> Path:
+        req = urllib.request.Request(clip.file_url, headers={"User-Agent": self.user_agent})
+        with self._opener(req, timeout=120) as resp, open(dest_path, "wb") as fh:
+            fh.write(resp.read())
+        return dest_path

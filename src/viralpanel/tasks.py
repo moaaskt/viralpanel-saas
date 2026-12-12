@@ -65,9 +65,11 @@ def _resolve_studio_layout_fallback() -> str | None:
 def build_broll_service(storage=None):
     """B-roll da Fase 1B (V3–V6): Pexels/Pixabay + Omni com teto zero por padrão.
 
-    Sem nenhuma chave de banco configurada e sem modelo Omni, devolve None —
-    o Studio mantém o comportamento legado e o full_avatar continua como
-    emergência (com alerta no Telegram, V1).
+    O Wikimedia Commons (sem chave) é o último provedor da cascata, então
+    o serviço quase sempre existe: sem chave comercial, o b-roll vem do
+    Commons; sem nenhum provedor disponível e sem modelo Omni, devolve
+    None — o Studio mantém o comportamento legado e o full_avatar
+    continua como emergência (com alerta no Telegram, V1).
     """
     from viralpanel.broll.providers.omni import BudgetTracker, OmniProvider
     from viralpanel.broll.providers.stock import ResponseCache, default_stock_providers

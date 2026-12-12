@@ -1,0 +1,145 @@
+"""Provedor Wikimedia Commons (b-roll sem chave, licença livre).
+
+Cobre busca de vídeos e fotos, filtro de retrato, exclusão de GIF/WebP
+e download — com o acesso à rede mockado (sem sair da máquina).
+"""
+
+import io
+import json
+import urllib.request
+
+import pytest
+
+from viralpanel.broll.providers.wikimedia import WikimediaCommonsProvider
+
+
+def _fake_opener_factory(payload: dict, body: bytes = b"FAKEBYTES"):
+    calls: list[str] = []
+
+    class FakeResp:
+        def __init__(self, data: bytes):
+            self._data = data
+
+        def read(self):
+            return self._data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def opener(req, timeout=None):
+        url = req.full_url if isinstance(req, urllib.request.Request) else req
+        calls.append(url)
+        if "w/api.php" in url:
+            return FakeResp(json.dumps(payload).encode("utf-8"))
+        return FakeResp(body)
+
+    opener.calls = calls
+    return opener
+
+
+def _api_payload():
+    return {
+        "query": {
+            "pages": {
+                "1": {
+                    "title": "File:Cat portrait.webm",
+                    "imageinfo": [
+                        {
+                            "url": "https://upload.wikimedia.org/cat.webm",
+                            "mime": "video/webm",
+                            "width": 720,
+                            "height": 1280,
+                        }
+                    ],
+                    "videoinfo": [{"duration": 12.0}],
+                },
+                "2": {
+                    "title": "File:Landscape cat.jpg",
+                    "imageinfo": [
+                        {
+                            "url": "https://upload.wikimedia.org/cat.jpg",
+                            "mime": "image/jpeg",
+                            "width": 1920,
+                            "height": 1080,
+                        }
+                    ],
+                },
+                "3": {
+                    "title": "File:Cat portrait.jpg",
+                    "imageinfo": [
+                        {
+                            "url": "https://upload.wikimedia.org/cat2.jpg",
+                            "mime": "image/jpeg",
+                            "width": 1080,
+                            "height": 1920,
+                        }
+                    ],
+                },
+                "4": {
+                    "title": "File:Funny cat.gif",
+                    "imageinfo": [
+                        {
+                            "url": "https://upload.wikimedia.org/cat.gif",
+                            "mime": "image/gif",
+                            "width": 500,
+                            "height": 500,
+                        }
+                    ],
+                },
+            }
+        }
+    }
+
+
+def test_provider_is_available_without_key():
+    assert WikimediaCommonsProvider().available is True
+
+
+def test_search_returns_portrait_videos_first():
+    provider = WikimediaCommonsProvider(opener=_fake_opener_factory(_api_payload()))
+    clips = provider.search("cat")
+    assert len(clips) == 1
+    assert clips[0].clip_id == "Cat_portrait.webm"
+    assert clips[0].is_portrait
+    assert clips[0].duration == 12.0
+    assert clips[0].provider == "wikimedia"
+    assert "wikimedia.org" in clips[0].page_url
+
+
+def test_search_photos_excludes_gif_and_prefers_portrait():
+    provider = WikimediaCommonsProvider(opener=_fake_opener_factory(_api_payload()))
+    photos = provider.search_photos("cat")
+    assert [p.clip_id for p in photos] == ["Cat_portrait.jpg", "Landscape_cat.jpg"]
+    assert all(p.is_photo for p in photos)
+    assert all(p.file_url.endswith(".jpg") for p in photos)
+
+
+def test_download_writes_bytes(tmp_path):
+    provider = WikimediaCommonsProvider(opener=_fake_opener_factory(_api_payload()))
+    from viralpanel.broll.providers import Clip
+
+    clip = Clip(
+        provider="wikimedia", clip_id="x", page_url="https://x",
+        author="a", license="CC", file_url="https://upload.wikimedia.org/x.jpg",
+    )
+    dest = tmp_path / "x.jpg"
+    assert provider.download(clip, dest) == dest
+    assert dest.read_bytes() == b"FAKEBYTES"
+
+
+def test_default_stock_providers_ends_with_wikimedia():
+    from viralpanel.broll.providers.stock import default_stock_providers
+
+    providers = default_stock_providers()
+    assert [p.name for p in providers] == ["pexels", "pixabay", "wikimedia"]
+    assert providers[-1].available is True
+
+
+def test_broll_service_accepts_wikimedia_provider():
+    from viralpanel.broll.service import BrollService
+
+    service = BrollService(providers=[WikimediaCommonsProvider()])
+    assert service.providers[0].name == "wikimedia"

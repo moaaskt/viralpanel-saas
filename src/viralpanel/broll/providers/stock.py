@@ -431,11 +431,22 @@ class PixabayProvider(_BaseStockProvider):
 def default_stock_providers(
     cache: ResponseCache | None = None,
     http_get: HttpGet | None = None,
+    include_wikimedia: bool = True,
 ) -> list[BrollProvider]:
-    """Pexels primeiro, Pixabay de reserva — a ordem da cascata (V3)."""
+    """Pexels primeiro, Pixabay de reserva, Wikimedia por último (V3).
+
+    O Wikimedia Commons é sem chave e de licença livre: entra quando
+    não há chave comercial configurada. A ordem é a da cascata — o
+    banco licenciado pago/gratuito com chave vem antes.
+    """
+    from viralpanel.broll.providers.wikimedia import WikimediaCommonsProvider
+
     kwargs: dict = {}
     if cache is not None:
         kwargs["cache"] = cache
     if http_get is not None:
         kwargs["http_get"] = http_get
-    return [PexelsProvider(**kwargs), PixabayProvider(**kwargs)]
+    providers: list[BrollProvider] = [PexelsProvider(**kwargs), PixabayProvider(**kwargs)]
+    if include_wikimedia:
+        providers.append(WikimediaCommonsProvider())
+    return providers
