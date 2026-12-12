@@ -59,6 +59,7 @@ def _patch_all_settings(monkeypatch, settings_obj: Settings) -> None:
     targets = [
         "viralpanel.config.get_settings",
         "viralpanel.scripting.gemini.get_settings",
+        "viralpanel.scripting.zunto.get_settings",
         "viralpanel.telegram.service.get_settings",
         "viralpanel.telegram.client.get_settings",
         "viralpanel.studio.voice.get_settings",
@@ -285,7 +286,7 @@ def test_stop_after_production_end_to_end_via_run_pipeline_trigger_and_cli(tmp_p
         assert {a.asset_type for a in assets} == {"source_video", "source_audio", "audio", "avatar", "final_video"}
 
     # 2. Via CLI -> trigger_daily_pipeline(stop_after="production")
-    def fake_build_services_for_cli(mock=None, stop_after=None):
+    def fake_build_services_for_cli(mock=None, stop_after=None, **kwargs):
         assert stop_after == "production"
         d, sc, st, sup, pub = discovery, scripting, studio, None, None
         return (d, sc, st, sup, pub)

@@ -354,6 +354,8 @@ def test_create_zunto_script_writer_builds_chain(monkeypatch):
         pipeline_mock_mode=False,
     )
     monkeypatch.setattr("viralpanel.scripting.zunto.get_settings", lambda: fake)
+    # Os construtores dos writers leem a chave em viralpanel.scripting.gemini.
+    monkeypatch.setattr("viralpanel.scripting.gemini.get_settings", lambda: fake)
     writer = create_zunto_script_writer()
     assert isinstance(writer, FallbackScriptWriter)
     assert len(writer.writers) == 3
@@ -448,6 +450,8 @@ def test_create_zunto_script_writer_wires_cross_verification(monkeypatch):
         pipeline_mock_mode=False,
     )
     monkeypatch.setattr("viralpanel.scripting.zunto.get_settings", lambda: fake)
+    # Os construtores dos writers leem a chave em viralpanel.scripting.gemini.
+    monkeypatch.setattr("viralpanel.scripting.gemini.get_settings", lambda: fake)
     writer = create_zunto_script_writer()
     assert isinstance(writer, FallbackScriptWriter)
     assert len(writer.writers) == 3
