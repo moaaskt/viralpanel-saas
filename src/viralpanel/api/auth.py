@@ -107,6 +107,20 @@ def get_current_user(
     return user
 
 
+def try_get_current_user(
+    request: Request, db: Session = Depends(get_db_session)
+) -> User | None:
+    """Como ``get_current_user``, mas devolve None em vez de levantar 401.
+
+    Usado por rotas que aceitam mais de uma forma de autorização (ex.:
+    /media aceita sessão OU assinatura — S3).
+    """
+    try:
+        return get_current_user(request, db)
+    except HTTPException:
+        return None
+
+
 def require_owner(user: User = Depends(get_current_user)) -> User:
     """Dependência de escrita: só ``owner``; ``viewer`` recebe 403."""
     if user.role != "owner":
