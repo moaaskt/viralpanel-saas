@@ -249,3 +249,108 @@ def legenda_for_niche(niche: Niche | None) -> NicheLegenda:
     if niche is None:
         return NicheLegenda()
     return niche.legenda
+
+
+# ------------------------------------------------------------------ M4: nichos no banco
+
+
+def record_to_niche(row) -> Niche:
+    """Niche dataclass a partir de uma linha da tabela ``niches`` (M4)."""
+    return _parse_niche(
+        {
+            "id": row.id,
+            "display_name": row.display_name,
+            "tema": row.tema or {},
+            "tom_da_voz": row.tom_da_voz or "",
+            "cor_da_legenda": row.cor_da_legenda or DEFAULT_HIGHLIGHT_COLOR,
+            "avatar": row.avatar or {},
+            "legenda": row.legenda or {},
+        }
+    )
+
+
+def niche_from_payload(payload: dict) -> Niche:
+    """Valida um payload de criação/edição com as mesmas regras do YAML (M4).
+
+    Reaproveita ``_parse_niche`` — hexadecimal, faixas de tamanho e
+    posições válidas — e levanta ``ValueError`` com a mensagem da regra.
+    """
+    if not isinstance(payload, dict) or not payload.get("id"):
+        raise ValueError("payload do nicho deve ser um objeto com 'id'")
+    return _parse_niche(payload)
+
+
+def resolve_niche(
+    niche_id: str, db=None, path: str | Path = "config/niches.yaml"
+) -> Niche:
+    """Nicho pelo id: a tabela primeiro (M4), o YAML como fallback.
+
+    Sem ``db`` (ou com a tabela vazia), comporta-se como ``get_niche``.
+    """
+    if db is not None:
+        from viralpanel.models import NicheRecord
+
+        row = db.get(NicheRecord, niche_id)
+        if row is not None:
+            return record_to_niche(row)
+    return get_niche(niche_id, path)
+
+
+def load_niches_merged(
+    db=None, path: str | Path = "config/niches.yaml"
+) -> list[Niche]:
+    """Lista de nichos: YAML + tabela, com a tabela vencendo no conflito (M4).
+
+    A tabela é semeada na migration 007 com os 9 nichos do YAML; em
+    bancos criados sem migração (testes), o YAML continua valendo. Um
+    nicho criado na tela aparece junto aos do YAML, sem escondê-los.
+    """
+    yaml_niches = load_niches(path)
+    if db is None:
+        return yaml_niches
+    from sqlalchemy import select
+
+    from viralpanel.models import NicheRecord
+
+    rows = db.scalars(select(NicheRecord).order_by(NicheRecord.id)).all()
+    if not rows:
+        return yaml_niches
+    merged = list(yaml_niches)
+    by_id = {n.id: i for i, n in enumerate(merged)}
+    for row in rows:
+        niche = record_to_niche(row)
+        if niche.id in by_id:
+            merged[by_id[niche.id]] = niche
+        else:
+            by_id[niche.id] = len(merged)
+            merged.append(niche)
+    return merged
+
+
+def niche_to_record_values(niche: Niche) -> dict:
+    """Valores de coluna da tabela ``niches`` para um Niche (M4)."""
+    return {
+        "id": niche.id,
+        "display_name": niche.display_name,
+        "tema": {
+            "topicos": list(niche.tema.topicos),
+            "hashtags": list(niche.tema.hashtags),
+            "buscas": list(niche.tema.buscas),
+        },
+        "tom_da_voz": niche.tom_da_voz,
+        "cor_da_legenda": niche.cor_da_legenda,
+        "avatar": {
+            "imagem": niche.avatar.imagem,
+            "tamanho": niche.avatar.tamanho,
+            "posicao": niche.avatar.posicao,
+            "borda_cor": niche.avatar.borda_cor,
+            "borda_largura": niche.avatar.borda_largura,
+        },
+        "legenda": {
+            "fonte": niche.legenda.fonte,
+            "tamanho": niche.legenda.tamanho,
+            "cor_texto": niche.legenda.cor_texto,
+            "cor_fundo": niche.legenda.cor_fundo,
+            "posicao": niche.legenda.posicao,
+        },
+    }

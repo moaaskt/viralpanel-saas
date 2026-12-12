@@ -39,9 +39,16 @@ nichos:
 
 
 def test_beat_tem_despachante_por_nicho():
-    assert set(celery_app.conf.beat_schedule) == {"daily-pipelines-dispatch"}
+    # Pós-merge da fase 2-3, o Beat tem dois despachantes: o por nicho
+    # (B5) e o por canal (M1, a cada 15 min).
+    assert set(celery_app.conf.beat_schedule) == {
+        "daily-pipelines-dispatch",
+        "channel-pipeline-dispatcher",
+    }
     entry = celery_app.conf.beat_schedule["daily-pipelines-dispatch"]
     assert entry["task"] == "viralpanel.tasks.dispatch_daily_pipelines"
+    channel_entry = celery_app.conf.beat_schedule["channel-pipeline-dispatcher"]
+    assert channel_entry["task"] == "viralpanel.tasks.dispatch_due_channels"
 
 
 def test_dispatch_enfileira_uma_run_por_nicho(tmp_path, monkeypatch):

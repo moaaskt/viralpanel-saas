@@ -1,53 +1,57 @@
 import { create } from 'zustand'
-import { getCookie, setCookie, removeCookie } from '@/lib/cookies'
+import {
+  fetchMe as apiFetchMe,
+  login as apiLogin,
+  logout as apiLogout,
+  type AuthUser,
+} from '@/services/api'
 
-const ACCESS_TOKEN = 'thisisjustarandomstring'
-
-interface AuthUser {
-  accountNo: string
-  email: string
-  role: string[]
-  exp: number
-}
-
+/**
+ * Sessão do usuário (S2): o token vive num cookie HttpOnly gravado pelo
+ * back-end no login — o front guarda só o usuário, nunca o token.
+ * O cookie antigo do template (`thisisjustarandomstring`) não existe mais.
+ */
 interface AuthState {
   auth: {
     user: AuthUser | null
     setUser: (user: AuthUser | null) => void
-    accessToken: string
-    setAccessToken: (accessToken: string) => void
-    resetAccessToken: () => void
+    login: (email: string, password: string) => Promise<AuthUser>
+    logout: () => Promise<void>
+    fetchMe: () => Promise<AuthUser | null>
     reset: () => void
   }
 }
 
-export const useAuthStore = create<AuthState>()((set) => {
-  const cookieState = getCookie(ACCESS_TOKEN)
-  const initToken = cookieState ? JSON.parse(cookieState) : ''
-  return {
-    auth: {
-      user: null,
-      setUser: (user) =>
-        set((state) => ({ ...state, auth: { ...state.auth, user } })),
-      accessToken: initToken,
-      setAccessToken: (accessToken) =>
-        set((state) => {
-          setCookie(ACCESS_TOKEN, JSON.stringify(accessToken))
-          return { ...state, auth: { ...state.auth, accessToken } }
-        }),
-      resetAccessToken: () =>
-        set((state) => {
-          removeCookie(ACCESS_TOKEN)
-          return { ...state, auth: { ...state.auth, accessToken: '' } }
-        }),
-      reset: () =>
-        set((state) => {
-          removeCookie(ACCESS_TOKEN)
-          return {
-            ...state,
-            auth: { ...state.auth, user: null, accessToken: '' },
-          }
-        }),
+export const useAuthStore = create<AuthState>()((set, get) => ({
+  auth: {
+    user: null,
+    setUser: (user) =>
+      set((state) => ({ ...state, auth: { ...state.auth, user } })),
+    login: async (email, password) => {
+      const user = await apiLogin(email, password)
+      get().auth.setUser(user)
+      return user
     },
-  }
-})
+    logout: async () => {
+      try {
+        await apiLogout()
+      } catch {
+        // Sessão já inválida no servidor; limpa o estado local mesmo assim.
+      }
+      get().auth.setUser(null)
+    },
+    fetchMe: async () => {
+      try {
+        const user = await apiFetchMe()
+        get().auth.setUser(user)
+        return user
+      } catch {
+        get().auth.setUser(null)
+        return null
+      }
+    },
+    reset: () => {
+      void get().auth.logout()
+    },
+  },
+}))

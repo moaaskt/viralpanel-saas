@@ -126,6 +126,8 @@ def record_publication(
         published_at=published_at,
         url=url,
         status=status,
+        # M3: a publicação herda o tenant do asset.
+        tenant_id=getattr(asset, "tenant_id", None),
     )
     db.add(pub)
     db.flush()

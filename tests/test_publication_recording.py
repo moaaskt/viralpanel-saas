@@ -465,9 +465,12 @@ def test_list_publications_enriches_title_hook_voice_avatar(
 ):
     from fastapi.testclient import TestClient
 
+    from tests.auth_helpers import login_client, seed_tenant_and_user
     from viralpanel.api.app import create_app
     from viralpanel.database import get_db_session
+    from viralpanel.models import DEFAULT_TENANT_ID
 
+    seed_tenant_and_user(db_session)
     video = tmp_path / "vaca.mp4"
     video.write_bytes(b"fake")
     asset = ensure_manual_asset_chain(
@@ -480,10 +483,14 @@ def test_list_publications_enriches_title_hook_voice_avatar(
         voice="Voice A (avocado_v2:vdc_5723_pt_br, placeholder)",
         avatar="avatar oficial Zunto (círculo)",
     )
-    record_publication(
+    publication = record_publication(
         db_session, asset, "instagram", status="published",
         url="https://www.instagram.com/reel/DgyLWVRMUlI/", published_at=NOW,
     )
+    # A listagem é filtrada por tenant (M3): a publicação pertence ao tenant
+    # padrão do usuário autenticado.
+    if publication is not None:
+        publication.tenant_id = DEFAULT_TENANT_ID
     db_session.commit()
 
     app = create_app()
@@ -493,6 +500,7 @@ def test_list_publications_enriches_title_hook_voice_avatar(
 
     app.dependency_overrides[get_db_session] = _override_get_db
     with TestClient(app) as client:
+        login_client(client)
         res = client.get("/api/publications")
     assert res.status_code == 200
     data = res.json()

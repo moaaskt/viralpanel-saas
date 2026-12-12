@@ -11,11 +11,21 @@ import redis
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from viralpanel.api.auth import get_current_user, require_owner
 from viralpanel.api.schemas import (
     AssetSchema,
+    ChannelCreate,
+    ChannelSchema,
+    ChannelUpdate,
+    ConnectionSchema,
+    ConnectionUpsert,
     HealthResponse,
+    NicheAvatarSchema,
+    NicheCreate,
+    NicheLegendaSchema,
     NicheSchema,
     NicheTemaSchema,
+    NicheUpsert,
     PipelineRunSchema,
     PublicationSchema,
     ScriptSchema,
@@ -27,8 +37,32 @@ from viralpanel.api.schemas import (
 from viralpanel.config import get_settings
 from viralpanel.database import get_db_session
 from viralpanel.idempotency import IdempotencyManager
-from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo
-from viralpanel.niches import get_niche, load_niches
+from viralpanel.models import (
+    Asset,
+    Channel,
+    Connection,
+    NicheRecord,
+    PipelineRun,
+    Publication,
+    Script,
+    SourceVideo,
+    User,
+)
+from viralpanel.niches import (
+    load_niches_merged,
+    niche_from_payload,
+    niche_to_record_values,
+    record_to_niche,
+    resolve_niche,
+)
+from viralpanel.publishing.connections import (
+    connection_tokens,
+    get_connection,
+    list_connections,
+    token_last4,
+    upsert_connection,
+)
+from viralpanel.publishing.service import KNOWN_PLATFORMS
 from viralpanel.observability.pagination import (
     TOTAL_COUNT_HEADER,
     apply_list_query,
@@ -40,7 +74,13 @@ from viralpanel.publishing.service import PublishingService
 from viralpanel.telegram.client import MockTelegramClient, TelegramClient
 from viralpanel.telegram.service import SupervisionService
 
+#: Rotas protegidas por sessão (S1): tudo aqui exige usuário autenticado;
+#: a dependência é aplicada no include_router em api/app.py.
 router = APIRouter()
+
+#: Rotas públicas: /health (monitoramento) e o webhook do Telegram, que
+#: tem o próprio segredo (X-Telegram-Bot-Api-Secret-Token, fail-closed).
+public_router = APIRouter()
 
 #: Ordenações aceitas por lista (nome -> colunas; a primeira é a
 #: principal, as demais são desempates fixos decrescentes).
@@ -93,6 +133,20 @@ def _niche_to_schema(niche) -> NicheSchema:
         ),
         tom_da_voz=niche.tom_da_voz,
         cor_da_legenda=niche.cor_da_legenda,
+        avatar=NicheAvatarSchema(
+            imagem=niche.avatar.imagem,
+            tamanho=niche.avatar.tamanho,
+            posicao=niche.avatar.posicao,
+            borda_cor=niche.avatar.borda_cor,
+            borda_largura=niche.avatar.borda_largura,
+        ),
+        legenda=NicheLegendaSchema(
+            fonte=niche.legenda.fonte,
+            tamanho=niche.legenda.tamanho,
+            cor_texto=niche.legenda.cor_texto,
+            cor_fundo=niche.legenda.cor_fundo,
+            posicao=niche.legenda.posicao,
+        ),
     )
 
 
@@ -157,7 +211,7 @@ def _build_webhook_supervision(settings) -> tuple[SupervisionService, object]:
 
 
 
-@router.get("/health", response_model=HealthResponse)
+@public_router.get("/health", response_model=HealthResponse)
 def get_health(db: Session = Depends(get_db_session)) -> HealthResponse:
     """Return system health status."""
     db_status = "connected"
@@ -182,29 +236,64 @@ def get_health(db: Session = Depends(get_db_session)) -> HealthResponse:
 
 
 @router.get("/stats", response_model=StatsResponse)
-def get_stats(db: Session = Depends(get_db_session)) -> StatsResponse:
-    """Return aggregated platform metrics."""
-    total_runs = db.scalar(select(func.count(PipelineRun.id))) or 0
+def get_stats(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> StatsResponse:
+    """Return aggregated platform metrics (só do tenant do usuário — M3)."""
+    total_runs = (
+        db.scalar(
+            select(func.count(PipelineRun.id)).where(
+                PipelineRun.tenant_id == user.tenant_id
+            )
+        )
+        or 0
+    )
     successful_runs = (
         db.scalar(
-            select(func.count(PipelineRun.id)).where(PipelineRun.status == "completed")
+            select(func.count(PipelineRun.id)).where(
+                PipelineRun.status == "completed",
+                PipelineRun.tenant_id == user.tenant_id,
+            )
         )
         or 0
     )
     failed_runs = (
         db.scalar(
-            select(func.count(PipelineRun.id)).where(PipelineRun.status == "failed")
+            select(func.count(PipelineRun.id)).where(
+                PipelineRun.status == "failed",
+                PipelineRun.tenant_id == user.tenant_id,
+            )
         )
         or 0
     )
-    total_videos = db.scalar(select(func.count(SourceVideo.id))) or 0
-    total_scripts = db.scalar(select(func.count(Script.id))) or 0
-    total_publications = db.scalar(select(func.count(Publication.id))) or 0
+    total_videos = (
+        db.scalar(
+            select(func.count(SourceVideo.id)).where(
+                SourceVideo.tenant_id == user.tenant_id
+            )
+        )
+        or 0
+    )
+    total_scripts = (
+        db.scalar(
+            select(func.count(Script.id)).where(Script.tenant_id == user.tenant_id)
+        )
+        or 0
+    )
+    total_publications = (
+        db.scalar(
+            select(func.count(Publication.id)).where(
+                Publication.tenant_id == user.tenant_id
+            )
+        )
+        or 0
+    )
 
     pub_by_platform_rows = db.execute(
-        select(Publication.platform, func.count(Publication.id)).group_by(
-            Publication.platform
-        )
+        select(Publication.platform, func.count(Publication.id))
+        .where(Publication.tenant_id == user.tenant_id)
+        .group_by(Publication.platform)
     ).all()
     pubs_dict = {str(platform): count for platform, count in pub_by_platform_rows}
 
@@ -230,15 +319,16 @@ def list_runs(
     sort_dir: str = Query(default="desc"),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[PipelineRun]:
     """List execution pipeline runs ordered by start time desc.
 
     Antes de listar, reconcilia runs travadas (sem progresso há mais de
     30 min): elas passam a aparecer como falha com o motivo, em vez de
     ficarem "Em Andamento" para sempre. O total vai no header
-    ``X-Total-Count``.
+    ``X-Total-Count``. Só as runs do tenant do usuário (M3).
     """
-    mark_stale_runs_failed(db)
+    mark_stale_runs_failed(db, tenant_id=user.tenant_id)
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -249,7 +339,7 @@ def list_runs(
         allowed_sorts=RUN_SORTS,
         default_sort="started_at",
     )
-    stmt = select(PipelineRun)
+    stmt = select(PipelineRun).where(PipelineRun.tenant_id == user.tenant_id)
     if status_filter:
         stmt = stmt.where(PipelineRun.status == status_filter)
     rows, total = apply_list_query(db, stmt, list_query)
@@ -258,10 +348,14 @@ def list_runs(
 
 
 @router.get("/runs/{run_id}", response_model=PipelineRunSchema)
-def get_run(run_id: str, db: Session = Depends(get_db_session)) -> PipelineRun:
-    """Get single pipeline run detail."""
+def get_run(
+    run_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> PipelineRun:
+    """Get single pipeline run detail (404 se for de outro tenant — M3)."""
     run = db.get(PipelineRun, run_id)
-    if not run:
+    if not run or run.tenant_id != user.tenant_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Pipeline run {run_id} not found",
@@ -270,16 +364,25 @@ def get_run(run_id: str, db: Session = Depends(get_db_session)) -> PipelineRun:
 
 
 @router.get("/niches", response_model=List[NicheSchema])
-def list_niches_api() -> List[NicheSchema]:
-    """Lista os nichos configurados em config/niches.yaml."""
-    return [_niche_to_schema(niche) for niche in load_niches(_NICHES_PATH)]
+def list_niches_api(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> List[NicheSchema]:
+    """Lista os nichos: a tabela quando semeada, senão o YAML (M4)."""
+    return [
+        _niche_to_schema(niche) for niche in load_niches_merged(db, _NICHES_PATH)
+    ]
 
 
 @router.get("/niches/{niche_id}", response_model=NicheSchema)
-def get_niche_api(niche_id: str) -> NicheSchema:
-    """Detalhe de um nicho pelo id; 404 se desconhecido."""
+def get_niche_api(
+    niche_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> NicheSchema:
+    """Detalhe de um nicho pelo id; 404 se desconhecido (tabela, senão YAML)."""
     try:
-        niche = get_niche(niche_id, _NICHES_PATH)
+        niche = resolve_niche(niche_id, db=db, path=_NICHES_PATH)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -288,10 +391,407 @@ def get_niche_api(niche_id: str) -> NicheSchema:
     return _niche_to_schema(niche)
 
 
-@router.post("/runs/trigger", response_model=TriggerResponse)
+@router.post(
+    "/niches",
+    response_model=NicheSchema,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_owner)],
+)
+def create_niche_api(
+    body: NicheCreate,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> NicheSchema:
+    """Cria um nicho na tabela (M4, só owner).
+
+    A validação é a mesma do YAML (hex, faixas, posições); erro vira 400.
+    O nicho já pode disparar a esteira sem editar arquivo nem reiniciar.
+    """
+    payload = body.model_dump()
+    try:
+        niche = niche_from_payload(payload)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    existing = db.get(NicheRecord, niche.id)
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Nicho {niche.id!r} já existe.",
+        )
+    record = NicheRecord(**niche_to_record_values(niche))
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return _niche_to_schema(record_to_niche(record))
+
+
+@router.put(
+    "/niches/{niche_id}",
+    response_model=NicheSchema,
+    dependencies=[Depends(require_owner)],
+)
+def update_niche_api(
+    niche_id: str,
+    body: NicheUpsert,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> NicheSchema:
+    """Atualiza um nicho na tabela (M4, só owner).
+
+    Nicho que só existe no YAML é materializado na tabela antes de
+    atualizar, para a edição valer sem tocar no arquivo.
+    """
+    try:
+        current = resolve_niche(niche_id, db=db, path=_NICHES_PATH)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    payload = {"id": niche_id, **body.model_dump()}
+    try:
+        niche = niche_from_payload(payload)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    record = db.get(NicheRecord, niche_id)
+    values = niche_to_record_values(niche)
+    if record is None:
+        record = NicheRecord(**values)
+        db.add(record)
+    else:
+        for key, value in values.items():
+            if key != "id":
+                setattr(record, key, value)
+    db.commit()
+    db.refresh(record)
+    return _niche_to_schema(record_to_niche(record))
+
+
+@router.delete(
+    "/niches/{niche_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_owner)],
+)
+def delete_niche_api(
+    niche_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> None:
+    """Remove um nicho da tabela (M4, só owner).
+
+    Recusa quando há canais usando o nicho, e quando o nicho só existe
+    no YAML (a API não edita o arquivo).
+    """
+    record = db.get(NicheRecord, niche_id)
+    if record is None:
+        try:
+            resolve_niche(niche_id, db=db, path=_NICHES_PATH)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Nicho {niche_id!r} só existe no YAML; remova-o de "
+                "config/niches.yaml para excluí-lo."
+            ),
+        )
+    in_use = db.scalar(
+        select(func.count(Channel.id)).where(Channel.niche_id == niche_id)
+    )
+    if in_use:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Nicho {niche_id!r} está em uso por {in_use} canal(is).",
+        )
+    db.delete(record)
+    db.commit()
+
+
+# ------------------------------------------------------------------ Canais (M1)
+
+
+def _validate_channel_schedule(schedule: dict | None) -> dict | None:
+    """Valida a grade do canal: {plataforma: ["HH:MM", ...]}.
+
+    Plataformas conhecidas e horários válidos; qualquer desvio vira 400.
+    """
+    if schedule is None:
+        return None
+    if not isinstance(schedule, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="schedule deve ser um objeto {plataforma: [\"HH:MM\", ...]}.",
+        )
+    for platform, slots in schedule.items():
+        if platform not in KNOWN_PLATFORMS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Plataforma desconhecida na grade: {platform!r}.",
+            )
+        if not isinstance(slots, list):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"slots de {platform} devem ser uma lista de horários.",
+            )
+        for slot in slots:
+            try:
+                hour, minute = (int(part) for part in str(slot).split(":"))
+            except (ValueError, AttributeError):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Horário inválido na grade: {slot!r} (use HH:MM).",
+                ) from None
+            if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Horário inválido na grade: {slot!r} (use HH:MM).",
+                )
+    return schedule
+
+
+def _validate_channel_timezone(timezone_name: str) -> str:
+    from zoneinfo import ZoneInfo
+
+    try:
+        ZoneInfo(timezone_name)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Fuso horário inválido: {timezone_name!r}.",
+        ) from None
+    return timezone_name
+
+
+def _get_channel_for_tenant(db: Session, channel_id: str, tenant_id: str) -> Channel:
+    """Canal do tenant; 404 se inexistente ou de outro tenant (M3)."""
+    channel = db.get(Channel, channel_id)
+    if channel is None or channel.tenant_id != tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Canal {channel_id} não encontrado.",
+        )
+    return channel
+
+
+@router.get("/channels", response_model=List[ChannelSchema])
+def list_channels(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> List[Channel]:
+    """Lista os canais do tenant do usuário (M1/M3)."""
+    return db.scalars(
+        select(Channel)
+        .where(Channel.tenant_id == user.tenant_id)
+        .order_by(Channel.created_at)
+    ).all()
+
+
+@router.post(
+    "/channels",
+    response_model=ChannelSchema,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_owner)],
+)
+def create_channel(
+    body: ChannelCreate,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Channel:
+    """Cria um canal no tenant do usuário (só owner)."""
+    try:
+        resolve_niche(body.niche_id, db=db, path=_NICHES_PATH)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    _validate_channel_timezone(body.timezone)
+    channel = Channel(
+        tenant_id=user.tenant_id,
+        niche_id=body.niche_id,
+        name=body.name,
+        timezone=body.timezone,
+        schedule=_validate_channel_schedule(body.schedule),
+        active=body.active,
+    )
+    db.add(channel)
+    db.commit()
+    db.refresh(channel)
+    return channel
+
+
+@router.get("/channels/{channel_id}", response_model=ChannelSchema)
+def get_channel(
+    channel_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Channel:
+    """Detalhe de um canal do tenant."""
+    return _get_channel_for_tenant(db, channel_id, user.tenant_id)
+
+
+@router.patch(
+    "/channels/{channel_id}",
+    response_model=ChannelSchema,
+    dependencies=[Depends(require_owner)],
+)
+def update_channel(
+    channel_id: str,
+    body: ChannelUpdate,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Channel:
+    """Atualiza nome, fuso, grade ou ativo do canal (só owner)."""
+    channel = _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    if body.name is not None:
+        channel.name = body.name
+    if body.timezone is not None:
+        channel.timezone = _validate_channel_timezone(body.timezone)
+    if body.schedule is not None:
+        channel.schedule = _validate_channel_schedule(body.schedule)
+    if body.active is not None:
+        channel.active = body.active
+    db.commit()
+    db.refresh(channel)
+    return channel
+
+
+@router.delete(
+    "/channels/{channel_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_owner)],
+)
+def delete_channel(
+    channel_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> None:
+    """Remove um canal do tenant (só owner).
+
+    Recusa quando há conexões vinculadas (M2): remova as conexões antes.
+    """
+    channel = _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    if list_connections(db, channel_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Canal tem conexões vinculadas; remova-as antes de excluir.",
+        )
+    db.delete(channel)
+    db.commit()
+
+
+# ------------------------------------------------------------------ Conexões (M2)
+
+
+def _connection_to_schema(conn: Connection) -> ConnectionSchema:
+    """Resposta da API para uma conexão — sem nenhum token (M2)."""
+    access_token, refresh_token = connection_tokens(conn)
+    return ConnectionSchema(
+        id=conn.id,
+        channel_id=conn.channel_id,
+        platform=conn.platform,
+        expires_at=conn.expires_at,
+        scope=conn.scope,
+        account_id=conn.account_id,
+        status=conn.status,
+        has_access_token=bool(access_token),
+        access_token_last4=token_last4(access_token),
+        has_refresh_token=bool(refresh_token),
+        created_at=conn.created_at,
+        updated_at=conn.updated_at,
+    )
+
+
+@router.get(
+    "/channels/{channel_id}/connections",
+    response_model=List[ConnectionSchema],
+)
+def list_channel_connections(
+    channel_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> List[ConnectionSchema]:
+    """Lista as conexões de um canal do tenant (sem tokens — M2)."""
+    _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    return [_connection_to_schema(c) for c in list_connections(db, channel_id)]
+
+
+@router.post(
+    "/channels/{channel_id}/connections",
+    response_model=ConnectionSchema,
+    dependencies=[Depends(require_owner)],
+)
+def upsert_channel_connection(
+    channel_id: str,
+    body: ConnectionUpsert,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> ConnectionSchema:
+    """Cria ou atualiza a conexão de uma plataforma do canal (só owner).
+
+    Os tokens são cifrados em repouso; a resposta nunca os devolve.
+    """
+    _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    platform = body.platform.strip().lower()
+    if platform not in KNOWN_PLATFORMS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Plataforma desconhecida: {body.platform!r}.",
+        )
+    conn = upsert_connection(
+        db,
+        channel_id=channel_id,
+        platform=platform,
+        access_token=body.access_token,
+        refresh_token=body.refresh_token,
+        expires_at=body.expires_at,
+        scope=body.scope,
+        account_id=body.account_id,
+    )
+    return _connection_to_schema(conn)
+
+
+@router.delete(
+    "/channels/{channel_id}/connections/{platform}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_owner)],
+)
+def delete_channel_connection(
+    channel_id: str,
+    platform: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> None:
+    """Remove a conexão de uma plataforma do canal (só owner)."""
+    _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    conn = get_connection(db, channel_id, platform)
+    if conn is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conexão {platform} não encontrada.",
+        )
+    db.delete(conn)
+    db.commit()
+
+
+@router.post(
+    "/runs/trigger",
+    response_model=TriggerResponse,
+    dependencies=[Depends(require_owner)],
+)
 def trigger_pipeline(
     body: Optional[TriggerPipelineRequest] = None,
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> TriggerResponse:
     """Trigger the daily automation pipeline manually via Celery.
 
@@ -306,23 +806,33 @@ def trigger_pipeline(
     (Zunto/curiosidades).
     """
     niche = body.niche if body is not None else None
+    channel_id = body.channel_id if body is not None else None
     # Validação ANTES do try/except abaixo: um HTTPException levantado
     # dentro dele seria convertido em 500 pelo handler genérico.
-    if niche is not None:
+    if channel_id is not None:
+        # M1: o canal define nicho/fuso/grade; o nicho do body é ignorado.
+        _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    elif niche is not None:
         try:
-            get_niche(niche, _NICHES_PATH)
+            resolve_niche(niche, db=db, path=_NICHES_PATH)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(exc),
             )
     try:
-        mark_stale_runs_failed(db)
+        mark_stale_runs_failed(db, tenant_id=user.tenant_id)
         from viralpanel.tasks import trigger_daily_pipeline
-        if niche is not None:
-            task = trigger_daily_pipeline.delay(niche=niche)
+        if channel_id is not None:
+            task = trigger_daily_pipeline.delay(
+                channel_id=channel_id, tenant_id=user.tenant_id
+            )
+        elif niche is not None:
+            task = trigger_daily_pipeline.delay(
+                niche=niche, tenant_id=user.tenant_id
+            )
         else:
-            task = trigger_daily_pipeline.delay()
+            task = trigger_daily_pipeline.delay(tenant_id=user.tenant_id)
         return TriggerResponse(
             task_id=str(task.id),
             message="Esteira diária disparada com sucesso na fila Celery.",
@@ -345,8 +855,9 @@ def list_videos(
     sort_dir: str = Query(default="desc"),
     status_filter: Optional[str] = Query(None, alias="status"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[SourceVideo]:
-    """List discovered source videos."""
+    """List discovered source videos (só do tenant do usuário — M3)."""
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -357,7 +868,7 @@ def list_videos(
         allowed_sorts=VIDEO_SORTS,
         default_sort="score",
     )
-    stmt = select(SourceVideo)
+    stmt = select(SourceVideo).where(SourceVideo.tenant_id == user.tenant_id)
     if status_filter:
         stmt = stmt.where(SourceVideo.status == status_filter)
     rows, total = apply_list_query(db, stmt, list_query)
@@ -376,8 +887,9 @@ def list_scripts(
     sort_by: str | None = Query(default=None),
     sort_dir: str = Query(default="desc"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[Script]:
-    """List generated scripts."""
+    """List generated scripts (só do tenant do usuário — M3)."""
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -388,7 +900,7 @@ def list_scripts(
         allowed_sorts=SCRIPT_SORTS,
         default_sort="created_at",
     )
-    stmt = select(Script)
+    stmt = select(Script).where(Script.tenant_id == user.tenant_id)
     if source_video_id:
         stmt = stmt.where(Script.source_video_id == source_video_id)
     rows, total = apply_list_query(db, stmt, list_query)
@@ -409,8 +921,9 @@ def list_publications(
     sort_by: str | None = Query(default=None),
     sort_dir: str = Query(default="desc"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[PublicationSchema]:
-    """List publications and schedules.
+    """List publications and schedules (só do tenant do usuário — M3).
 
     Enriquece cada linha com tema, gancho, voz e avatar da cadeia
     Asset -> Script, para a tela de Publicações espelhar o histórico
@@ -427,7 +940,7 @@ def list_publications(
         allowed_sorts=PUBLICATION_SORTS,
         default_sort="published_at",
     )
-    stmt = select(Publication)
+    stmt = select(Publication).where(Publication.tenant_id == user.tenant_id)
     if asset_id:
         stmt = stmt.where(Publication.asset_id == asset_id)
     if platform:
@@ -451,8 +964,9 @@ def list_assets(
     sort_by: str | None = Query(default=None),
     sort_dir: str = Query(default="desc"),
     db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> List[Asset]:
-    """List generated assets (audio, avatar, final video)."""
+    """List generated assets (só do tenant do usuário — M3)."""
     list_query = resolve_list_query(
         page=page,
         page_size=page_size,
@@ -463,7 +977,7 @@ def list_assets(
         allowed_sorts=ASSET_SORTS,
         default_sort="created_at",
     )
-    stmt = select(Asset)
+    stmt = select(Asset).where(Asset.tenant_id == user.tenant_id)
     if script_id:
         stmt = stmt.where(Asset.script_id == script_id)
     if asset_type:
@@ -473,7 +987,7 @@ def list_assets(
     return rows
 
 
-@router.post("/telegram/webhook")
+@public_router.post("/telegram/webhook")
 async def telegram_webhook(
     request: Request,
     db: Session = Depends(get_db_session),

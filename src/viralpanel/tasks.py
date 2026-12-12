@@ -15,7 +15,14 @@ from viralpanel.discovery.tiktok import MockDiscoveryScraper, TikTokDiscoveryScr
 from viralpanel.idempotency import IdempotencyManager
 from viralpanel.media.downloader import MediaDownloader, MockMediaDownloader
 from viralpanel.media.transcriber import MockTranscriber, WhisperTranscriber
-from viralpanel.models import PipelineRun, Publication, Script, SourceVideo
+from viralpanel.models import (
+    Asset,
+    Channel,
+    PipelineRun,
+    Publication,
+    Script,
+    SourceVideo,
+)
 from viralpanel.publishing.base import MockPublisher
 from viralpanel.publishing.service import PublishingService
 from viralpanel.media.visual_gate import SourceVisualQualityError
@@ -105,9 +112,16 @@ def _occupied_publication_slots(db: Session, tz) -> set[tuple[str, datetime]]:
 
 
 def _resolve_publish_schedule(
-    video_id: str, now: datetime | None = None, db: Session | None = None
+    video_id: str,
+    now: datetime | None = None,
+    db: Session | None = None,
+    channel=None,
 ) -> dict[str, datetime]:
-    """Próximo slot livre por plataforma (grade do perfil Zunto) como datetimes aware.
+    """Próximo slot livre por plataforma como datetimes aware.
+
+    Com ``channel`` (M1), a grade e o fuso vêm do canal
+    (``schedule`` JSON: ``{"tiktok": ["19:00"], ...}``). Sem canal, vale a
+    grade do perfil Zunto (comportamento atual).
 
     Cada plataforma recebe o primeiro slot futuro ainda não ocupado por uma
     publicação agendada (tabela publications, status scheduled /
@@ -124,16 +138,32 @@ def _resolve_publish_schedule(
     """
     from zoneinfo import ZoneInfo
 
-    from viralpanel.scripting.zunto import load_default_zunto_profile
+    if channel is not None and channel.schedule:
+        tz = ZoneInfo(channel.timezone or "America/Sao_Paulo")
+        now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
+        occupied = _occupied_publication_slots(db, tz)
 
-    profile = load_default_zunto_profile()
-    tz = ZoneInfo(profile.cfg.get("timezone", "America/Sao_Paulo"))
-    now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
-    occupied = _occupied_publication_slots(db, tz)
+        def slots_for_day(_day) -> dict[str, list[str]]:
+            return {
+                platform: list(slots)
+                for platform, slots in (channel.schedule or {}).items()
+            }
+
+    else:
+        from viralpanel.scripting.zunto import load_default_zunto_profile
+
+        profile = load_default_zunto_profile()
+        tz = ZoneInfo(profile.cfg.get("timezone", "America/Sao_Paulo"))
+        now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
+        occupied = _occupied_publication_slots(db, tz)
+
+        def slots_for_day(day) -> dict[str, list[str]]:
+            return profile.slots_for_day(day)
+
     schedule: dict[str, datetime] = {}
     for day_offset in range(SCHEDULE_LOOKAHEAD_DAYS):
         day = now_local.date() + timedelta(days=day_offset)
-        day_slots = profile.slots_for_day(day)
+        day_slots = slots_for_day(day)
         for platform, slots in day_slots.items():
             if platform in schedule:
                 continue
@@ -155,6 +185,7 @@ def build_default_services(
     mock: bool | None = None,
     stop_after: str | None = None,
     niche: str | None = None,
+    niche_obj=None,
 ) -> tuple[
     DiscoveryService,
     ScriptingService,
@@ -169,11 +200,17 @@ def build_default_services(
     effective_mock = settings.pipeline_mock_mode if mock is None else mock
 
     # Nicho do SaaS (só tema, tom da voz e cor da legenda mudam vs o Zunto).
-    niche_obj = None
-    if niche is not None:
+    # ``niche_obj`` (M4) já vem resolvido do banco quando há; senão o id é
+    # resolvido no YAML, como antes.
+    if niche_obj is None and niche is not None:
         from viralpanel.niches import get_niche
 
         niche_obj = get_niche(niche)
+    script_writer_profile = None
+    if niche_obj is not None:
+        from viralpanel.profiles.zunto_profile import ChannelProfile
+
+        script_writer_profile = ChannelProfile.from_niche(niche_obj)
 
     if effective_mock:
         discovery = DiscoveryService(scraper=MockDiscoveryScraper(), niche=niche_obj)
@@ -214,7 +251,10 @@ def build_default_services(
     scripting = ScriptingService(
         MediaDownloader(),
         WhisperTranscriber(model_size=settings.whisper_model),
-        create_zunto_script_writer(niche=niche),
+        create_zunto_script_writer(
+            profile=script_writer_profile,
+            niche=None if script_writer_profile is not None else niche,
+        ),
     )
     studio = StudioService(
         voice_synthesizer=FallbackVoiceSynthesizer(),
@@ -258,6 +298,7 @@ def _run_pipeline(
     supervision_service: SupervisionService | None,
     publishing_service: PublishingService | None,
     stop_after: str | None = None,
+    channel=None,
 ) -> dict:
     if stop_after is not None and stop_after != "production":
         raise ValueError(f"Unsupported stop_after stage: {stop_after}")
@@ -413,12 +454,15 @@ def _run_pipeline(
         _set_stage(db, run, "publishing", summary)
         # Um slot livre por plataforma (grade do perfil Zunto): nunca publicar
         # tudo junto imediatamente; a ocupação vem das publicações já agendadas.
-        publish_schedule = _resolve_publish_schedule(final_asset.id, db=db)
+        publish_schedule = _resolve_publish_schedule(
+            final_asset.id, db=db, channel=channel
+        )
         publications = publishing_service.publish_asset(
             db=db,
             asset=final_asset,
             script=script,
             schedule=publish_schedule,
+            channel_id=channel.id if channel is not None else None,
         )
         summary["published_count"] = len(publications)
         summary["published_urls"] = [p.url for p in publications if p.url]
@@ -459,6 +503,58 @@ def _run_pipeline(
     return summary
 
 
+def _stamp_run_tenant(db: Session, run: PipelineRun, tenant_id: str | None) -> None:
+    """M3: carimba tenant_id nas linhas criadas pela run (vídeo, roteiro,
+    asset, publicação), pela cadeia claimed_run_id -> script -> asset.
+
+    A esteira cria as linhas sem saber de tenant; o carimbo acontece no
+    fim da execução da task (e no retry), sem tocar em linhas que já
+    tenham tenant (nunca sobrescreve).
+    """
+    if not tenant_id:
+        return
+    video_ids = db.scalars(
+        select(SourceVideo.id).where(SourceVideo.claimed_run_id == run.id)
+    ).all()
+    if video_ids:
+        db.execute(
+            SourceVideo.__table__.update()
+            .where(SourceVideo.id.in_(video_ids))
+            .where(SourceVideo.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+        script_ids = db.scalars(
+            select(Script.id).where(Script.source_video_id.in_(video_ids))
+        ).all()
+    else:
+        script_ids = []
+    if script_ids:
+        db.execute(
+            Script.__table__.update()
+            .where(Script.id.in_(script_ids))
+            .where(Script.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+        asset_ids = db.scalars(
+            select(Asset.id).where(Asset.script_id.in_(script_ids))
+        ).all()
+    else:
+        asset_ids = []
+    if asset_ids:
+        db.execute(
+            Asset.__table__.update()
+            .where(Asset.id.in_(asset_ids))
+            .where(Asset.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+        db.execute(
+            Publication.__table__.update()
+            .where(Publication.asset_id.in_(asset_ids))
+            .where(Publication.tenant_id.is_(None))
+            .values(tenant_id=tenant_id)
+        )
+
+
 @celery_app.task(
     name="viralpanel.tasks.trigger_daily_pipeline",
     bind=True,
@@ -481,6 +577,8 @@ def trigger_daily_pipeline(
     existing_run_id: str | None = None,
     force: bool = False,
     niche: str | None = None,
+    tenant_id: str | None = None,
+    channel_id: str | None = None,
 ):
     """Executa a esteira diária (ou retoma/retenta uma run existente).
 
@@ -491,6 +589,14 @@ def trigger_daily_pipeline(
     ``niche`` é o id de um nicho do SaaS (config/niches.yaml): a esteira
     garimpa, roteiriza e legenda com tema, tom da voz e cor da legenda
     daquele nicho. Sem nicho, usa o Zunto (curiosidades).
+
+    ``channel_id`` (M1) dispara a esteira de um canal: o nicho, o fuso e
+    a grade vêm do canal (o ``niche`` do argumento é ignorado). A trava
+    diária leva o canal, para dois canais do mesmo nicho não colidirem.
+
+    ``tenant_id`` (M3) isola a run e as linhas que ela cria no tenant do
+    usuário que disparou; a trava diária também leva o tenant, para dois
+    tenants dispararem o mesmo nicho no mesmo dia sem colidir.
     """
     if stop_after is not None and stop_after != "production":
         raise ValueError(f"Unsupported stop_after stage: {stop_after}")
@@ -498,14 +604,39 @@ def trigger_daily_pipeline(
     run_date = run_date or today_local().isoformat()
     locker = locker or IdempotencyManager()
     key = f"daily:{run_date}"
-    if niche is not None:
-        key = f"daily:{run_date}:{niche}"
+    if tenant_id is not None:
+        key = f"{key}:{tenant_id}"
+    if channel_id is not None:
+        key = f"{key}:channel:{channel_id}"
+    elif niche is not None:
+        key = f"{key}:{niche}"
     lock_acquired = False
     try:
         if not force:
             lock_acquired = locker.acquire_lock(key, ttl_seconds=6 * 3600)
             if not lock_acquired:
                 return {"status": "skipped", "reason": "duplicate", "run_date": run_date}
+
+        # M1/M4: resolver canal e nicho ANTES de montar os serviços.
+        # A sessão curta só lê; a run usa a sessão principal abaixo. O nicho
+        # é resolvido no banco primeiro (nicho criado na tela/API funciona
+        # sem editar arquivo nem reiniciar) e cai no YAML como fallback.
+        # A trava é liberada pelo `except` externo (B3) em qualquer falha.
+        resolved_niche = None
+        if channel_id is not None or niche is not None:
+            resolve_factory = session_factory or SessionLocal
+            with resolve_factory() as resolve_db:
+                if channel_id is not None:
+                    channel_row = resolve_db.get(Channel, channel_id)
+                    if channel_row is None:
+                        raise ValueError(f"Canal desconhecido: {channel_id!r}")
+                    niche = channel_row.niche_id
+                    if tenant_id is not None and tenant_id != channel_row.tenant_id:
+                        raise ValueError("tenant_id não corresponde ao canal.")
+                    tenant_id = channel_row.tenant_id
+                from viralpanel.niches import resolve_niche
+
+                resolved_niche = resolve_niche(niche, db=resolve_db)
 
         if discovery_service is None:
             (
@@ -514,7 +645,9 @@ def trigger_daily_pipeline(
                 default_studio,
                 default_supervision,
                 default_publishing,
-            ) = build_default_services(stop_after=stop_after, niche=niche)
+            ) = build_default_services(
+                stop_after=stop_after, niche=niche, niche_obj=resolved_niche
+            )
             scripting_service = scripting_service or default_scripting
             studio_service = studio_service or default_studio
             supervision_service = supervision_service or default_supervision
@@ -553,14 +686,24 @@ def trigger_daily_pipeline(
                 init_meta = {"run_date": run_date, HEARTBEAT_KEY: datetime.now(timezone.utc).isoformat()}
                 if niche is not None:
                     init_meta["niche"] = niche
+                if channel_id is not None:
+                    init_meta["channel_id"] = channel_id
                 if stop_after is not None:
                     init_meta["stop_after"] = stop_after
                 if req_id:
                     init_meta["celery_task_id"] = req_id
-                run = PipelineRun(stage="init", status="running", run_metadata=init_meta, niche=niche)
+                run = PipelineRun(
+                    stage="init",
+                    status="running",
+                    run_metadata=init_meta,
+                    niche=niche,
+                    tenant_id=tenant_id,
+                )
                 db.add(run)
                 db.commit()
 
+            # M1: o canal (re)carregado na sessão principal, p/ a grade da publicação.
+            channel = db.get(Channel, channel_id) if channel_id is not None else None
             try:
                 run.run_metadata = _run_pipeline(
                     run,
@@ -571,6 +714,7 @@ def trigger_daily_pipeline(
                     supervision_service,
                     publishing_service,
                     stop_after=stop_after,
+                    channel=channel,
                 )
                 run.status = "completed"
             except Exception as exc:
@@ -582,6 +726,7 @@ def trigger_daily_pipeline(
                 raise
             finally:
                 run.duration_seconds = time.monotonic() - start
+                _stamp_run_tenant(db, run, tenant_id)
                 db.commit()
             meta = run.run_metadata or {}
             return {
@@ -641,3 +786,67 @@ def dispatch_daily_pipelines(
         dispatched.append({"niche": niche.id, "task_id": str(task.id)})
         logger.info("Despachada run diária do nicho %s (task %s)", niche.id, task.id)
     return {"status": "dispatched", "run_date": day, "niches": dispatched}
+
+
+#: Janela do despachante (M1): um slot é considerado "devido" até 15 min
+#: depois do horário marcado — o Beat roda a cada 15 min.
+DISPATCH_SLOT_WINDOW_MINUTES = 15
+
+
+def _channel_slot_due(channel: Channel, now_utc: datetime) -> bool:
+    """True se algum slot de hoje do canal caiu na janela de despacho.
+
+    Sem grade no canal, nada é devido (o canal usa a grade do perfil só
+    quando a esteira roda; o despachante só enfileira canais com grade).
+    """
+    from zoneinfo import ZoneInfo
+
+    schedule = channel.schedule or {}
+    if not schedule:
+        return False
+    try:
+        tz = ZoneInfo(channel.timezone or "America/Sao_Paulo")
+    except Exception:
+        return False
+    now_local = now_utc.astimezone(tz)
+    for slots in schedule.values():
+        for slot in slots or []:
+            try:
+                hour, minute = (int(part) for part in str(slot).split(":"))
+            except (ValueError, AttributeError):
+                continue
+            slot_dt = datetime(
+                now_local.year, now_local.month, now_local.day,
+                hour, minute, tzinfo=tz,
+            )
+            delta_minutes = (now_local - slot_dt).total_seconds() / 60
+            if 0 <= delta_minutes <= DISPATCH_SLOT_WINDOW_MINUTES:
+                return True
+    return False
+
+
+@celery_app.task(name="viralpanel.tasks.dispatch_due_channels")
+def dispatch_due_channels(
+    now: datetime | None = None,
+    session_factory=None,
+):
+    """Despachante do Beat (M1/B5): enfileira uma run por canal ativo
+    cujo slot de hoje caiu na janela de despacho.
+
+    A trava diária de cada canal (``daily:<data>:<tenant>:channel:<id>``)
+    impede duplicata se o Beat rodar duas vezes na mesma janela.
+    """
+    factory = session_factory or SessionLocal
+    now_utc = now or datetime.now(timezone.utc)
+    dispatched: list[str] = []
+    with factory() as db:
+        channels = db.scalars(
+            select(Channel).where(Channel.active.is_(True))
+        ).all()
+        for channel in channels:
+            if _channel_slot_due(channel, now_utc):
+                trigger_daily_pipeline.delay(
+                    channel_id=channel.id, tenant_id=channel.tenant_id
+                )
+                dispatched.append(channel.id)
+    return {"status": "ok", "dispatched": dispatched}

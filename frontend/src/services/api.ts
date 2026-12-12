@@ -3,7 +3,38 @@ import axios from 'axios';
 const api = axios.create({
   baseURL: '/api',
   timeout: 10000,
+  // S2: o token de sessão vive num cookie HttpOnly gravado pelo back-end;
+  // o navegador precisa enviá-lo em cada chamada.
+  withCredentials: true,
 });
+
+// ------------------------------------------------------------------
+// Autenticação (S1/S2)
+// ------------------------------------------------------------------
+
+export interface AuthUser {
+  id: string
+  email: string
+  role: string
+  tenant_id: string
+}
+
+export const login = async (
+  email: string,
+  password: string
+): Promise<AuthUser> => {
+  const { data } = await api.post<AuthUser>('/auth/login', { email, password })
+  return data
+};
+
+export const logout = async (): Promise<void> => {
+  await api.post('/auth/logout')
+};
+
+export const fetchMe = async (): Promise<AuthUser> => {
+  const { data } = await api.get<AuthUser>('/auth/me')
+  return data
+};
 
 export interface HealthResponse {
   status: string;
@@ -137,12 +168,39 @@ export interface NicheTheme {
   buscas: string[]
 }
 
+export interface NicheAvatar {
+  imagem?: string | null
+  tamanho: number
+  posicao: string
+  borda_cor: string
+  borda_largura: number
+}
+
+export interface NicheLegenda {
+  fonte: string
+  tamanho: number
+  cor_texto: string
+  cor_fundo: string
+  posicao: string
+}
+
 export interface Niche {
   id: string
   display_name: string
   tema: NicheTheme
   tom_da_voz: string
   cor_da_legenda: string
+  avatar: NicheAvatar
+  legenda: NicheLegenda
+}
+
+export interface NicheInput {
+  display_name: string
+  tema: NicheTheme
+  tom_da_voz: string
+  cor_da_legenda: string
+  avatar: NicheAvatar
+  legenda: NicheLegenda
 }
 
 export const fetchNiches = async (): Promise<Niche[]> => {
@@ -154,6 +212,25 @@ export const fetchNiches = async (): Promise<Niche[]> => {
 export const fetchNiche = async (id: string): Promise<Niche> => {
   const { data } = await api.get<Niche>(`/niches/${encodeURIComponent(id)}`)
   return data
+};
+
+export const createNiche = async (
+  input: NicheInput & { id: string }
+): Promise<Niche> => {
+  const { data } = await api.post<Niche>('/niches', input)
+  return data
+};
+
+export const updateNiche = async (
+  id: string,
+  input: NicheInput
+): Promise<Niche> => {
+  const { data } = await api.put<Niche>(`/niches/${encodeURIComponent(id)}`, input)
+  return data
+};
+
+export const deleteNiche = async (id: string): Promise<void> => {
+  await api.delete(`/niches/${encodeURIComponent(id)}`)
 };
 
 // ------------------------------------------------------------------

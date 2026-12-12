@@ -102,6 +102,26 @@ class NicheTemaSchema(BaseModel):
     buscas: List[str] = []
 
 
+class NicheAvatarSchema(BaseModel):
+    """Avatar do nicho (padrão = v8 do Zunto quando não definido)."""
+
+    imagem: Optional[str] = None
+    tamanho: int = 262
+    posicao: str = "inferior-direita"
+    borda_cor: str = "#FFD400"
+    borda_largura: int = 6
+
+
+class NicheLegendaSchema(BaseModel):
+    """Legenda do nicho (padrão = v8 do Zunto quando não definido)."""
+
+    fonte: str = "Montserrat"
+    tamanho: int = 44
+    cor_texto: str = "#FFFFFF"
+    cor_fundo: str = "#000000"
+    posicao: str = "inferior-esquerda"
+
+
 class NicheSchema(BaseModel):
     """Um nicho do ViralPanel SaaS: só tema, tom da voz e cor da legenda."""
 
@@ -110,6 +130,29 @@ class NicheSchema(BaseModel):
     tema: NicheTemaSchema
     tom_da_voz: str
     cor_da_legenda: str
+    avatar: NicheAvatarSchema = NicheAvatarSchema()
+    legenda: NicheLegendaSchema = NicheLegendaSchema()
+
+
+class NicheUpsert(BaseModel):
+    """Criação/edição de nicho (M4): os mesmos campos do YAML.
+
+    A validação é a de ``viralpanel.niches`` (hexadecimal, faixas de
+    tamanho, posições válidas); erro vira 400 na rota.
+    """
+
+    display_name: str
+    tema: NicheTemaSchema = NicheTemaSchema()
+    tom_da_voz: str = ""
+    cor_da_legenda: str = "#FFD400"
+    avatar: NicheAvatarSchema = NicheAvatarSchema()
+    legenda: NicheLegendaSchema = NicheLegendaSchema()
+
+
+class NicheCreate(NicheUpsert):
+    """Criação de nicho: como o upsert, mais o id (slug)."""
+
+    id: str
 
 
 class TriggerPipelineRequest(BaseModel):
@@ -119,6 +162,76 @@ class TriggerPipelineRequest(BaseModel):
     a esteira roda no comportamento atual (Zunto/curiosidades). A
     existência do nicho é validada na rota (get_niche -> 400), e não
     num validador Pydantic, porque falha de validador viraria 422.
+
+    ``channel_id`` (M1) dispara a esteira de um canal: o nicho, o fuso e
+    a grade vêm do canal, e o ``niche`` do body é ignorado.
     """
 
     niche: Optional[str] = None
+    channel_id: Optional[str] = None
+
+
+class ChannelSchema(BaseModel):
+    """Um canal (M1): nicho + grade de horários + fuso, por tenant."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    tenant_id: str
+    niche_id: str
+    name: str
+    timezone: str
+    schedule: Optional[Dict[str, List[str]]] = None
+    active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChannelCreate(BaseModel):
+    """Criação de canal; a grade é opcional (sem ela, vale o perfil Zunto)."""
+
+    niche_id: str
+    name: str
+    timezone: str = "America/Sao_Paulo"
+    schedule: Optional[Dict[str, List[str]]] = None
+    active: bool = True
+
+
+class ChannelUpdate(BaseModel):
+    """Atualização parcial de canal (só os campos enviados mudam)."""
+
+    name: Optional[str] = None
+    timezone: Optional[str] = None
+    schedule: Optional[Dict[str, List[str]]] = None
+    active: Optional[bool] = None
+
+
+class ConnectionSchema(BaseModel):
+    """Uma conexão de rede do canal (M2): nunca expõe tokens.
+
+    Só indica se há token e os últimos 4 caracteres do token de acesso.
+    """
+
+    id: str
+    channel_id: str
+    platform: str
+    expires_at: Optional[datetime] = None
+    scope: Optional[str] = None
+    account_id: Optional[str] = None
+    status: str
+    has_access_token: bool = False
+    access_token_last4: Optional[str] = None
+    has_refresh_token: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConnectionUpsert(BaseModel):
+    """Criação/atualização de conexão; só os campos enviados mudam."""
+
+    platform: str
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+    scope: Optional[str] = None
+    account_id: Optional[str] = None
