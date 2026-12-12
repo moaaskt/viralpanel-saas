@@ -45,16 +45,44 @@ def verify_media_signature(path: str, exp: int, sig: str, secret: str) -> bool:
 
 
 def signed_media_url(path: str, ttl_seconds: int = MEDIA_URL_TTL_SECONDS) -> str:
-    """URL assinada de um arquivo relativo ao storage."""
+    """URL assinada de um arquivo relativo ao storage.
+
+    E3: com backend S3, devolve a URL pré-assinada do bucket (leitura
+    direta, sem passar pela API); com backend local, a URL HMAC de
+    /media, como antes.
+    """
     settings = get_settings()
+    if (settings.storage_backend or "local").strip().lower() == "s3":
+        from viralpanel.storage import StorageManager
+
+        url = StorageManager().presigned_url(path, ttl_seconds)
+        if url:
+            return url
     expires_at = int(time.time()) + ttl_seconds
     sig = sign_media_path(path, expires_at, settings.auth_secret_key)
     return f"/media/{path}?exp={expires_at}&sig={sig}"
 
 
 def _resolve_storage_file(file_path: str) -> Path:
-    """Caminho absoluto dentro do storage; 403 em traversal ou fora dele."""
+    """Caminho absoluto dentro do storage; 403 em traversal ou fora dele.
+
+    E3: com backend S3, só verifica a existência da chave (o download é
+    feito por quem serve; o /media local continua servindo só o disco).
+    """
     settings = get_settings()
+    if (settings.storage_backend or "local").strip().lower() == "s3":
+        from viralpanel.storage import StorageManager
+
+        if not StorageManager().key_exists(file_path):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Arquivo de mídia não encontrado.",
+            )
+        # Sem arquivo local: quem pediu usa a URL pré-assinada de /sign.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Backend S3: use a URL pré-assinada de /api/media/sign.",
+        )
     storage_root = Path(settings.storage_dir).resolve()
     candidate = (storage_root / file_path).resolve()
     if storage_root not in candidate.parents and candidate != storage_root:
@@ -79,9 +107,29 @@ def sign_media(
     path: str = Query(..., description="Caminho relativo dentro de storage/"),
     user: User = Depends(get_current_user),
 ) -> dict:
-    """Devolve uma URL assinada temporária para um arquivo do storage."""
-    _resolve_storage_file(path)  # 404 se não existir; 403 em traversal
+    """Devolve uma URL assinada temporária para um arquivo do storage.
+
+    E3: com backend S3, a URL é a pré-assinada do bucket (a chave é
+    verificada no backend); com backend local, a URL HMAC de /media.
+    """
     settings = get_settings()
+    if (settings.storage_backend or "local").strip().lower() == "s3":
+        from viralpanel.storage import StorageManager
+
+        manager = StorageManager()
+        if not manager.key_exists(path):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Arquivo de mídia não encontrado.",
+            )
+        url = manager.presigned_url(path, MEDIA_URL_TTL_SECONDS)
+        if not url:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Não foi possível gerar a URL pré-assinada.",
+            )
+        return {"url": url, "expires_at": int(time.time()) + MEDIA_URL_TTL_SECONDS}
+    _resolve_storage_file(path)  # 404 se não existir; 403 em traversal
     expires_at = int(time.time()) + MEDIA_URL_TTL_SECONDS
     return {
         "url": signed_media_url(path),

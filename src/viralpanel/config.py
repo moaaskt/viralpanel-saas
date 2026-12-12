@@ -16,6 +16,16 @@ class Settings(BaseSettings):
     celery_broker_url: str = "redis://127.0.0.1:6379/0"
     celery_result_backend: str = "redis://127.0.0.1:6379/0"
     storage_dir: str = "./storage"
+    # E3: backend de armazenamento ("local" | "s3"). "local" é o padrão e
+    # mantém o comportamento atual; "s3" usa bucket S3 ou R2 (endpoint)
+    # e o banco passa a guardar a chave do objeto. Sem bucket, a subida
+    # falha (fail-closed) — ver _fail_closed_in_production e o validador
+    # abaixo, que vale em qualquer ambiente.
+    storage_backend: str = "local"
+    storage_s3_bucket: str | None = None
+    storage_s3_endpoint_url: str | None = None
+    storage_s3_region: str | None = None
+    storage_s3_prefix: str = ""
     timezone: str = "America/Sao_Paulo"
     log_level: str = "INFO"
     # CORS (S3): lista explícita de origens, separadas por vírgula.
@@ -93,6 +103,21 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.env.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def _validate_storage_backend(self) -> "Settings":
+        """E3: backend desconhecido ou S3 sem bucket falha na subida."""
+        backend = (self.storage_backend or "local").strip().lower()
+        if backend not in ("local", "s3"):
+            raise ValueError(
+                f"STORAGE_BACKEND inválido: {backend!r} (use 'local' ou 's3')."
+            )
+        if backend == "s3" and not (self.storage_s3_bucket or "").strip():
+            raise ValueError(
+                "STORAGE_BACKEND=s3 sem STORAGE_S3_BUCKET: defina o bucket "
+                "(S3 ou R2) antes de subir."
+            )
+        return self
 
     @model_validator(mode="after")
     def _fail_closed_in_production(self) -> "Settings":

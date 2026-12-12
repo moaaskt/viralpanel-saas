@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from viralpanel.config import get_settings
 from viralpanel.idempotency import IdempotencyManager
 from viralpanel.models import Asset, Publication, Script
+from viralpanel.storage import StorageManager
 from viralpanel.publishing.auth import PlatformCredentials
 from viralpanel.publishing.base import BasePublisher, MockPublisher, PublicationResult
 from viralpanel.publishing.facebook import FacebookPublisher
@@ -113,10 +114,12 @@ class PublishingService:
         metadata_generator: MetadataGenerator | None = None,
         notifier: TelegramNotifier | None = None,
         locker: IdempotencyManager | None = None,
+        storage: StorageManager | None = None,
     ):
         self.metadata_generator = metadata_generator or MetadataGenerator()
         self.notifier = notifier
         self._locker = locker
+        self.storage = storage or StorageManager()
         self.publishers = (
             publishers if publishers is not None else self._build_default_publishers()
         )
@@ -242,7 +245,10 @@ class PublishingService:
 
         active_locker = self._get_locker(locker)
         dialect_name = _get_dialect_name(db)
-        video_path = Path(asset.file_path)
+        # E3: com backend S3, file_path é a chave do objeto — o publicador
+        # precisa do arquivo em disco; materialize baixa a cópia local.
+        # Com backend local, devolve o próprio caminho (sem cópia).
+        video_path = self.storage.materialize(asset.file_path)
         persisted_publications: list[Publication] = []
         published_links: list[str] = []
 
