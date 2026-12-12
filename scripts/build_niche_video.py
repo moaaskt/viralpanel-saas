@@ -120,7 +120,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--niche", required=True)
     ap.add_argument("--scene", required=True, help="clipe mp4 ou imagem")
-    ap.add_argument("--facts", default=str(WORK_DEFAULT / "facts.json"))
+    ap.add_argument("--facts", default=str(REPO / "config" / "niche_facts.json"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--work", default=str(WORK_DEFAULT / "build"))
     args = ap.parse_args()
