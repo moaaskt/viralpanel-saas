@@ -133,14 +133,18 @@ def photo_to_video(
         f"{_zoompan_filter(movement, duration, fps)},"
         "setsar=1,format=yuv420p"
     )
+    # A duração é controlada por -frames:v (contagem exata), NÃO por -t
+    # (mesmo motivo do segmento de vídeo: o -t cortava o último frame e
+    # o vídeo montado ficava mais curto que o plano).
+    frames = max(1, int(round(duration * fps)))
     subprocess.run(
         [
             "ffmpeg", "-y",
             "-loop", "1",
             "-i", str(photo_path),
             "-vf", filter_chain,
-            "-t", str(duration),
             "-r", str(fps),
+            "-frames:v", str(frames),
             "-c:v", "libx264",
             "-preset", "veryfast",
             "-pix_fmt", "yuv420p",

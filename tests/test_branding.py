@@ -42,10 +42,10 @@ def test_zunto_typography_constants():
     typography = ZuntoTypography()
     assert typography.PRIMARY_FONT == "Montserrat"
     assert typography.FALLBACK_FONT == "DejaVu Sans"
-    assert typography.SUBTITLE_FONT_SIZE == 44
+    assert typography.SUBTITLE_FONT_SIZE == 58
     assert typography.SUBTITLE_MIN_FONT_SIZE == 42
     assert typography.TITLE_FONT_SIZE == 84
-    assert typography.SUBTITLE_MAX_CHARS_PER_LINE == 30
+    assert typography.SUBTITLE_MAX_CHARS_PER_LINE == 22
     assert typography.SUBTITLE_MAX_LINES == 2
 
     # Valida imutabilidade
@@ -71,27 +71,27 @@ def test_safe_zones_9x16_constants():
     assert safe.SAFE_ZONE_BOTTOM == 1248
     assert safe.SAFE_ZONE_RIGHT_EDGE_MAX == 960
 
-    # Zonas calibradas de legendas (padrão v8 da abelha) — caixa à esquerda
-    # x=40-640, base y=1570, altura máx ~120 (2 linhas a 44px), caixa nominal
-    # em Y in [1466, 1570] (base abaixo da área segura conservadora, na zona
-    # de descrição, por pedido do Moacir). Medido no render libass do cartão
-    # 2 da abelha: caixa Y [1466, 1585], texto Y [1491, 1562].
-    assert safe.SUBTITLE_MARGIN_V == 350
-    assert safe.SUBTITLE_MARGIN_RIGHT == 440
+    # Zonas calibradas de legendas (padrão do Zunto, 12/12 — gato v7) —
+    # texto na cor do nicho, borda preta 8, sem caixa, alinhado à direita
+    # junto do avatar (borda direita x=720), base y=1660, altura máx ~140
+    # (2 linhas a 58px). Base abaixo da área segura conservadora, na zona
+    # de descrição, por pedido do Moacir.
+    assert safe.SUBTITLE_MARGIN_V == 260
+    assert safe.SUBTITLE_MARGIN_RIGHT == 360
     assert safe.SUBTITLE_MARGIN_LEFT == 40
-    assert safe.SUBTITLE_Y_MIN == 1466
-    assert safe.SUBTITLE_Y_MAX == 1570
+    assert safe.SUBTITLE_Y_MIN == 1520
+    assert safe.SUBTITLE_Y_MAX == 1660
     assert safe.SUBTITLE_Y_MIN >= safe.SAFE_ZONE_TOP
-    # Base da legenda (1570) abaixo da área segura conservadora (1248) e na
-    # zona de descrição por pedido do Moacir (padrão v8 da abelha).
+    # Base da legenda (1660) abaixo da área segura conservadora (1248) e na
+    # zona de descrição por pedido do Moacir (padrão do Zunto, 12/12).
     assert safe.SUBTITLE_Y_MAX > safe.SAFE_ZONE_BOTTOM
     assert safe.SUBTITLE_Y_MAX < 1920
     assert safe.WIDTH - safe.SUBTITLE_MARGIN_RIGHT <= safe.SAFE_ZONE_RIGHT_EDGE_MAX
 
-    # Avatar fixo 262x262 embaixo à DIREITA (X in [678, 940], Y in [1361, 1623])
-    assert safe.AVATAR_SIZE == 262
-    assert safe.AVATAR_MARGIN_LEFT == 678
-    assert safe.AVATAR_MARGIN_TOP == 1361
+    # Avatar fixo 165x165 embaixo à DIREITA (X in [775, 940], Y in [1620, 1785])
+    assert safe.AVATAR_SIZE == 165
+    assert safe.AVATAR_MARGIN_LEFT == 775
+    assert safe.AVATAR_MARGIN_TOP == 1620
 
     # Palco Cinematic Backdrop
     assert safe.STAGE_FG_Y_TOP == 240

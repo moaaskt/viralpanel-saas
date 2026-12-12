@@ -130,35 +130,35 @@ def test_legenda_usa_a_cor_do_nicho():
 def test_avatar_e_legenda_tem_fallback_v8():
     from viralpanel.niches import avatar_for_niche, legenda_for_niche
 
-    # Nicho sem avatar/legenda explícitos usa o padrão v8 do Zunto.
+    # Nicho sem avatar/legenda explícitos usa o padrão do Zunto (12/12).
     zunto = get_niche("curiosidades")
-    assert zunto.avatar.tamanho == 262
+    assert zunto.avatar.tamanho == 165
     assert zunto.avatar.posicao == "inferior-direita"
     assert zunto.avatar.borda_cor == "#FFD400"
     assert zunto.avatar.borda_largura == 6
-    assert zunto.avatar.overlay_xy() == (678, 1361)
+    assert zunto.avatar.overlay_xy() == (775, 1620)
     assert zunto.legenda.fonte == "Montserrat"
-    assert zunto.legenda.tamanho == 44
+    assert zunto.legenda.tamanho == 58
     assert zunto.legenda.cor_texto == "#FFFFFF"
     assert zunto.legenda.cor_fundo == "#000000"
     assert zunto.legenda.posicao == "inferior-esquerda"
-    assert zunto.legenda.ass_margins() == (40, 440, 350)
-    # Sem nicho, os helpers devolvem o mesmo padrão v8.
-    assert avatar_for_niche(None).overlay_xy() == (678, 1361)
-    assert legenda_for_niche(None).tamanho == 44
+    assert zunto.legenda.ass_margins() == (40, 360, 260)
+    # Sem nicho, os helpers devolvem o mesmo padrão do Zunto.
+    assert avatar_for_niche(None).overlay_xy() == (775, 1620)
+    assert legenda_for_niche(None).tamanho == 58
 
 
 def test_animais_e_a_amostra_de_avatar_e_legenda():
     animais = get_niche("animais")
     # Mesmo avatar do Zunto, mesma posição e tamanho — só a borda muda
-    # para a cor do nicho (laranja), junto com a palavra-chave da legenda.
+    # para a cor do nicho (laranja), junto com a cor da legenda.
     assert animais.avatar.imagem is None
-    assert animais.avatar.tamanho == 262
+    assert animais.avatar.tamanho == 165
     assert animais.avatar.posicao == "inferior-direita"
     assert animais.avatar.borda_cor == "#FB923C"
     assert animais.avatar.borda_largura == 6
-    assert animais.avatar.overlay_xy() == (678, 1361)
-    assert animais.legenda.tamanho == 44
+    assert animais.avatar.overlay_xy() == (775, 1620)
+    assert animais.legenda.tamanho == 58
     assert animais.legenda.cor_texto == "#FFFFFF"
     assert animais.legenda.posicao == "inferior-esquerda"
     assert animais.cor_da_legenda == "#FB923C"

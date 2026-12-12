@@ -211,10 +211,18 @@ def validate_broll_video(
             if scene.duration <= 0.4:
                 continue
             try:
-                early = extract_frame_rgb(video_path, scene.start + 0.2)
-                late = extract_frame_rgb(
-                    video_path, max(scene.start + 0.2, scene.end - 0.2)
-                )
+                early_t = scene.start + 0.2
+                late_t = max(early_t, scene.end - 0.2)
+                if duration:
+                    # A montagem pode deixar o vídeo alguns centésimos mais
+                    # curto que o plano; medir além do EOF devolve frame
+                    # vazio e a cena seria reprovada como "parada" sem estar.
+                    late_t = min(late_t, duration - 0.05)
+                early = extract_frame_rgb(video_path, early_t)
+                late = extract_frame_rgb(video_path, late_t)
+                expected = 1080 * 1920 * 3
+                if len(early) < expected or len(late) < expected:
+                    raise ValueError("extração de frame devolveu frame vazio")
                 diff = mean_abs_diff_rgb(early, late)
             except Exception as exc:  # noqa: BLE001 — medição best-effort
                 warnings.append(

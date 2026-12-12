@@ -10,7 +10,7 @@ import urllib.request
 
 import pytest
 
-from viralpanel.broll.providers.wikimedia import WikimediaCommonsProvider
+from viralpanel.broll.providers.wikimedia import WikimediaCommonsProvider, title_match_score
 
 
 def _fake_opener_factory(payload: dict, body: bytes = b"FAKEBYTES"):
@@ -222,3 +222,18 @@ def test_search_photos_relaxes_query_when_no_results():
     provider = WikimediaCommonsProvider(opener=opener)
     photos = provider.search_photos("vintage retro computer 1950s")
     assert [p.clip_id for p in photos] == ["Retro_computer.jpg"]
+
+
+def test_title_match_score_counts_query_words_in_title():
+    """O sinal de relevância: quantas palavras da query estão no título."""
+    assert title_match_score("File:Elephants at the zoo.jpg", "elephants zoo") == 2
+    assert title_match_score("File:Elephants at the zoo.jpg", "elephants") == 1
+    # O computador de museu do vídeo de teste: zero relação com elefantes.
+    assert title_match_score("File:BBC Micro computer museum.jpg", "elephants zoo") == 0
+    assert title_match_score("File:Trachusa ridingsii bee.jpg", "first youtube video") == 0
+    # Sem query não há o que medir; título vazio também zera.
+    assert title_match_score("File:Elephants.jpg", None) == 0
+    assert title_match_score("", "elephants zoo") == 0
+    # Case-insensitive e sem o prefixo File:.
+    assert title_match_score("File:AFRICAN ELEPHANT.jpg", "elephants") == 0
+    assert title_match_score("File:African Elephant.jpg", "elephant") == 1

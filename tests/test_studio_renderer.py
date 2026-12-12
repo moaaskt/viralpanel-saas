@@ -144,16 +144,17 @@ def test_studio_service_renders_vertical_9x16_reaction_video(tmp_path):
         assert captions_path.exists(), "captions.ass deve ser gerado em service.produce"
         ass_content = captions_path.read_text(encoding="utf-8")
 
-        # 1. Validar BorderStyle=3, MarginL=40, MarginR=440, MarginV=350 e cor de fundo &H00000000&
+        # 1. Validar BorderStyle=1 (sem caixa), Outline=8, Alignment=3,
+        # MarginL=40, MarginR=360, MarginV=260 e texto na cor do nicho.
         assert "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding" in ass_content
         assert (
-            f",3,16,0,1,{SafeZones9x16.SUBTITLE_MARGIN_LEFT},"
+            f",1,8,0,3,{SafeZones9x16.SUBTITLE_MARGIN_LEFT},"
             f"{SafeZones9x16.SUBTITLE_MARGIN_RIGHT},{SafeZones9x16.SUBTITLE_MARGIN_V},1"
         ) in ass_content, (
-            f"Estilo Default deve conter BorderStyle=3, Outline=16, Alignment=1, MarginL={SafeZones9x16.SUBTITLE_MARGIN_LEFT}, MarginR={SafeZones9x16.SUBTITLE_MARGIN_RIGHT} e MarginV={SafeZones9x16.SUBTITLE_MARGIN_V}"
+            f"Estilo Default deve conter BorderStyle=1, Outline=8, Alignment=3, MarginL={SafeZones9x16.SUBTITLE_MARGIN_LEFT}, MarginR={SafeZones9x16.SUBTITLE_MARGIN_RIGHT} e MarginV={SafeZones9x16.SUBTITLE_MARGIN_V}"
         )
-        box_black_ass = hex_to_ass_color(ZuntoPalette.PURE_BLACK, alpha_hex="00")  # &H00000000&
-        assert box_black_ass in ass_content, f"Cor da caixa preta sólida {box_black_ass} deve estar no cabeçalho ASS"
+        niche_yellow_ass = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)  # &H0000D4FF&
+        assert niche_yellow_ass in ass_content, f"Cor do texto do nicho {niche_yellow_ass} deve estar no cabeçalho ASS"
         assert "Dialogue: 0," in ass_content, "Eventos de diálogo devem estar presentes no arquivo ASS"
 
 
@@ -303,18 +304,22 @@ def test_reaction_renderer_single_ass_layer_and_path_escape(tmp_path, monkeypatc
 
 
 def test_empirical_reference_frame_ass_rendering(tmp_path):
-    """Validação geométrica empírica: renderiza frame 1080x1920 com FFmpeg/libass e analisa pixels da caixa opaca.
+    """Validação geométrica empírica: renderiza frame 1080x1920 com FFmpeg/libass e analisa pixels da legenda.
+
+    Padrão do Zunto (12/12): texto todo na cor do nicho (amarelo #FFD400),
+    borda preta 8, SEM caixa preta — os pixels escuros na zona são só o
+    contorno do texto (~7% da zona), nunca um retângulo sólido.
 
     Metadados & Governança (D-01, SUB-01, Phase 13 Delegation):
     ----------------------------------------------------------
-    - Demonstra que a posição efetiva da caixa preta sólida (#000000) depende de:
-      * Alignment = 1 (alinhamento inferior esquerdo no padrão ASS)
+    - Demonstra que a posição efetiva da legenda depende de:
+      * Alignment = 3 (alinhamento inferior direito, junto do avatar)
       * PlayResY = 1920 (espaço de coordenadas vertical)
-      * FontSize = 44px
-      * Outline / box_padding = 16px (em BorderStyle=3 funciona como padding da caixa)
-      * MarginV = 350px (distância nominal a partir da base inferior)
-    - Inspeciona empiricamente a presença de pixels da caixa preta sólida na região
-      (Y ≈ 1466px a 1570px) sobre fundo contrastante magenta.
+      * FontSize = 58px
+      * Outline = 8px (borda preta, BorderStyle=1, sem caixa)
+      * MarginV = 260px (distância nominal a partir da base inferior)
+    - Inspeciona empiricamente a ausência de caixa preta sólida e a presença
+      de texto amarelo na região (Y ≈ 1520px a 1660px) sobre fundo contrastante magenta.
     - Delegação Formal: A comprovação visual definitiva perante as interfaces dinâmicas dos apps móveis
       (TikTok, Instagram Reels e YouTube Shorts) e variações de hard-subs de vídeos de terceiros
       fica formalmente delegada à inspeção audiovisual da Phase 13.
@@ -334,7 +339,7 @@ def test_empirical_reference_frame_ass_rendering(tmp_path):
         total_duration=3.0,
         output_path=ass_path,
         margin_v=SafeZones9x16.SUBTITLE_MARGIN_V,
-        box_padding=16,
+        box_padding=8,
         resolved_font=resolved_font,
     )
     generate_subtitles(job_cfg)
@@ -375,18 +380,34 @@ def test_empirical_reference_frame_ass_rendering(tmp_path):
     bot_r, bot_g, bot_b = get_pixel_rgb(540, 1700)
     assert bot_r > 200 and bot_g < 30 and bot_b > 200, "Base inferior deve permanecer fundo magenta"
 
-    # 2. Inspecionar empiricamente a presença da caixa preta sólida (#000000) na zona de legendas (Y 1466..1570, X 40..656)
-    # Caixa preta sólida sobre magenta ~= (0, 0, 0)
-    dark_box_pixels = 0
+    # 2. Inspecionar empiricamente a ausência de caixa preta sólida na zona de
+    # legendas (Y 1520..1660, X 40..720): os pixels escuros são só o contorno
+    # do texto (~7% da zona); uma caixa sólida cobriria ~100% da zona.
+    # O texto em si deve ser amarelo (cor do nicho), nunca branco.
+    dark_pixels = 0
+    yellow_pixels = 0
+    white_pixels = 0
+    zone_x1 = SafeZones9x16.WIDTH - SafeZones9x16.SUBTITLE_MARGIN_RIGHT  # 720
     for y in range(SafeZones9x16.SUBTITLE_Y_MIN, SafeZones9x16.SUBTITLE_Y_MAX + 1):
-        for x in range(SafeZones9x16.SUBTITLE_MARGIN_LEFT, 917):
+        for x in range(SafeZones9x16.SUBTITLE_MARGIN_LEFT, zone_x1 + 1):
             r, g, b = get_pixel_rgb(x, y)
             if r <= 40 and g <= 40 and b <= 40:
-                dark_box_pixels += 1
+                dark_pixels += 1
+            elif r > 180 and g > 140 and b < 90 and (r - b) > 100:
+                yellow_pixels += 1
+            elif r > 190 and g > 190 and b > 190:
+                white_pixels += 1
 
-    assert dark_box_pixels > 1000, (
-        f"A caixa preta sólida (#000000) deve estar presente na faixa SafeZone Y {SafeZones9x16.SUBTITLE_Y_MIN}-{SafeZones9x16.SUBTITLE_Y_MAX}. Encontrados {dark_box_pixels} pixels."
+    zone_area = (SafeZones9x16.SUBTITLE_Y_MAX - SafeZones9x16.SUBTITLE_Y_MIN + 1) * (zone_x1 - SafeZones9x16.SUBTITLE_MARGIN_LEFT + 1)
+    assert dark_pixels > 1000, (
+        f"O contorno preto do texto deve estar presente na faixa SafeZone Y {SafeZones9x16.SUBTITLE_Y_MIN}-{SafeZones9x16.SUBTITLE_Y_MAX}. Encontrados {dark_pixels} pixels escuros."
     )
+    assert dark_pixels < zone_area * 0.25, (
+        f"Sem caixa preta sólida: pixels escuros ({dark_pixels}) devem ser < 25% da zona ({zone_area}px). "
+        "Uma caixa sólida cobriria ~100% da zona."
+    )
+    assert yellow_pixels > 1000, f"Texto amarelo (cor do nicho) deve estar presente na zona. Encontrados {yellow_pixels} pixels amarelos."
+    assert white_pixels == 0, f"Não deve haver texto branco na zona (padrão 12/12 é todo amarelo). Encontrados {white_pixels} pixels brancos."
 
 
 def test_avatar_reaction_overlay_pixel_transparency_and_no_white_box(tmp_path):
@@ -470,11 +491,11 @@ def test_avatar_reaction_overlay_pixel_transparency_and_no_white_box(tmp_path):
         idx = (y * 1080 + x) * 3
         return raw_bytes[idx], raw_bytes[idx + 1], raw_bytes[idx + 2]
 
-    # Amostragem no quadrante calibrado do avatar (X in [678, 940], Y in [1361, 1623], size=262):
-    box_x0 = SafeZones9x16.AVATAR_MARGIN_LEFT  # 678
-    box_y0 = SafeZones9x16.AVATAR_MARGIN_TOP  # 1361
+    # Amostragem no quadrante calibrado do avatar (X in [775, 940], Y in [1620, 1785], size=165):
+    box_x0 = SafeZones9x16.AVATAR_MARGIN_LEFT  # 775
+    box_y0 = SafeZones9x16.AVATAR_MARGIN_TOP  # 1620
     box_x1 = box_x0 + SafeZones9x16.AVATAR_SIZE  # 940
-    box_y1 = box_y0 + SafeZones9x16.AVATAR_SIZE  # 1623
+    box_y1 = box_y0 + SafeZones9x16.AVATAR_SIZE  # 1785
     cx = box_x0 + SafeZones9x16.AVATAR_SIZE // 2  # 809
     cy = box_y0 + SafeZones9x16.AVATAR_SIZE // 2  # 1492
 
@@ -658,7 +679,7 @@ def test_reaction_renderer_output_specs_and_encoding_flags(tmp_path, monkeypatch
 
 
 def test_karaoke_subtitles_rendered_pixel_inspection(tmp_path: Path):
-    """Renderiza clipe com FFmpeg libass e comprova deslocamento de amarelo (palavra ativa), pausa em branco (base) e caixa preta sólida contínua."""
+    """Renderiza clipe com FFmpeg libass e comprova o padrão do Zunto (12/12): texto TODO amarelo (cor do nicho) em todos os instantes, contorno preto fino (sem caixa sólida) e nenhum texto branco. O karaokê palavra a palavra continua existindo como timing, mas sem distinção de cor — o vídeo não muda de cor entre palavra ativa e pausa."""
     if shutil.which("ffmpeg") is None:
         pytest.skip("FFmpeg não disponível para inspeção visual de legendas")
 
@@ -723,41 +744,33 @@ def test_karaoke_subtitles_rendered_pixel_inspection(tmp_path: Path):
         raw_bytes = raw_path.read_bytes()
         assert len(raw_bytes) == 1080 * 1920 * 3
 
-        white_xs: list[int] = []
         yellow_xs: list[int] = []
         yellow_count = 0
-        dark_box_count = 0
-        # Região Safe Zone calibrada das legendas (Y ~ 1466..1570, X ~ 40..656)
+        dark_count = 0
+        white_count = 0
+        # Região Safe Zone calibrada das legendas (Y ~ 1520..1660, X ~ 40..720)
+        zone_x1 = SafeZones9x16.WIDTH - SafeZones9x16.SUBTITLE_MARGIN_RIGHT  # 720
         for y in range(SafeZones9x16.SUBTITLE_Y_MIN, SafeZones9x16.SUBTITLE_Y_MAX + 1):
-            for x in range(SafeZones9x16.SUBTITLE_MARGIN_LEFT, 657):
+            for x in range(SafeZones9x16.SUBTITLE_MARGIN_LEFT, zone_x1 + 1):
                 idx = (y * 1080 + x) * 3
                 r, g, b = raw_bytes[idx], raw_bytes[idx + 1], raw_bytes[idx + 2]
-                # Caixa preta sólida sobre magenta ~= (0, 0, 0); H.264 desloca alguns pontos
+                # Contorno preto do texto sobre magenta ~= (0, 0, 0); H.264 desloca alguns pontos
                 if r <= 40 and g <= 40 and b <= 40:
-                    dark_box_count += 1
+                    dark_count += 1
                 elif r > 180 and g > 140 and b < 90 and (r - b) > 100:
                     yellow_count += 1
                     yellow_xs.append(x)
                 elif r > 190 and g > 190 and b > 190:
-                    white_xs.append(x)
+                    white_count += 1
 
-        # Agrupa coordenadas X de pixels amarelos separadas por mais de 35px para checar exclusividade de 1 palavra
-        clusters = 0
-        if yellow_xs:
-            sorted_x = sorted(set(yellow_xs))
-            clusters = 1
-            for k in range(1, len(sorted_x)):
-                if sorted_x[k] - sorted_x[k - 1] > 35:
-                    clusters += 1
-
+        zone_area = (SafeZones9x16.SUBTITLE_Y_MAX - SafeZones9x16.SUBTITLE_Y_MIN + 1) * (zone_x1 - SafeZones9x16.SUBTITLE_MARGIN_LEFT + 1)
         return {
-            "white_count": len(white_xs),
-            "white_cx": (sum(white_xs) / len(white_xs)) if white_xs else None,
-            "white_clusters": 0,
+            "white_count": white_count,
             "yellow_count": yellow_count,
-            "yellow_cx": (sum(yellow_xs) / len(yellow_xs)) if yellow_xs else None,
-            "yellow_clusters": clusters,
-            "dark_box_count": dark_box_count,
+            "yellow_x_min": min(yellow_xs) if yellow_xs else None,
+            "yellow_x_max": max(yellow_xs) if yellow_xs else None,
+            "dark_count": dark_count,
+            "zone_area": zone_area,
         }
 
     f_word1 = _inspect_frame(0.3)
@@ -765,17 +778,23 @@ def test_karaoke_subtitles_rendered_pixel_inspection(tmp_path: Path):
     f_pause = _inspect_frame(1.2)
     f_word3 = _inspect_frame(1.6)
 
+    # Padrão 12/12 em todos os instantes (palavra ativa, pausa e fim): texto
+    # TODO amarelo, contorno preto fino (sem caixa sólida) e zero branco.
     for label, stats in [("t=0.3s", f_word1), ("t=0.8s", f_word2), ("t=1.2s(pausa)", f_pause), ("t=1.6s", f_word3)]:
-        assert stats["dark_box_count"] > 1000, f"Caixa preta ausente/instável em {label}: {stats}"
-        assert stats["white_count"] > 100, f"Texto base branco ausente em {label}: {stats}"
+        assert stats["dark_count"] > 1000, f"Contorno preto do texto ausente em {label}: {stats}"
+        assert stats["dark_count"] < stats["zone_area"] * 0.25, f"Sem caixa preta sólida em {label}: {stats}"
+        assert stats["yellow_count"] > 1000, f"Texto amarelo (cor do nicho) ausente em {label}: {stats}"
+        assert stats["white_count"] == 0, f"Não deve haver texto branco em {label}: {stats}"
 
-    for label, stats in [("Você", f_word1), ("não", f_word2), ("sabia.", f_word3)]:
-        assert stats["yellow_count"] > 40, f"Palavra ativa '{label}' sem destaque amarelo: {stats}"
-        assert stats["yellow_clusters"] == 1, f"Esperado apenas 1 aglomerado amarelo em '{label}': {stats}"
-
-    assert f_pause["yellow_count"] == 0, f"Pausa t=1.2s deve estar 100% em branco (zero amarelo): {f_pause}"
-    assert f_word1["yellow_cx"] < f_word2["yellow_cx"] < f_word3["yellow_cx"], (
-        f"Centroide amarelo deve avançar para a direita: {f_word1['yellow_cx']} < {f_word2['yellow_cx']} < {f_word3['yellow_cx']}"
+    # O texto inteiro fica visível o tempo todo (o karaokê é só timing):
+    # o amarelo cobre as 3 palavras em todos os instantes, inclusive na pausa.
+    for label, stats in [("t=0.3s", f_word1), ("t=0.8s", f_word2), ("t=1.2s(pausa)", f_pause), ("t=1.6s", f_word3)]:
+        assert stats["yellow_x_min"] is not None and stats["yellow_x_max"] is not None
+        assert stats["yellow_x_max"] - stats["yellow_x_min"] > 200, (
+            f"Amarelo deve cobrir as 3 palavras em {label} (não só 1): {stats}"
+        )
+    assert abs(f_word1["yellow_count"] - f_pause["yellow_count"]) < 200, (
+        f"Amarelo deve ser estável entre palavra ativa e pausa: {f_word1} vs {f_pause}"
     )
 
 
@@ -997,7 +1016,7 @@ def test_build_reaction_filter_complex_lavfi(tmp_path):
     assert "split=2" not in fc
     assert "boxblur=" not in fc
     assert "[0:v]setsar=1[bg]" in fc
-    assert "[bg][pip]overlay=678:1361" in fc
+    assert "[bg][pip]overlay=775:1620" in fc
     assert ":fontsdir='" in fc
 
 
@@ -1140,7 +1159,7 @@ def test_build_reaction_filter_complex_applies_framing_cycle(tmp_path):
         assert "crop=w='trunc(iw*0.9/2)*2'" in fc, f"crop de enquadramento ausente p/ {source_w}x{source_h}"
         assert "mod(floor(t/3.5),3)" in fc, f"ciclo de pan ausente p/ {source_w}x{source_h}"
         assert "[framed]" in fc
-        assert "[framed][pip]overlay=678:1361" in fc
+        assert "[framed][pip]overlay=775:1620" in fc
         assert "[stage][pip]" not in fc and "[bg][pip]" not in fc
 
 
@@ -1204,8 +1223,8 @@ def test_reaction_framing_changes_between_pan_positions(tmp_path):
         return raw_path.read_bytes()
 
     def band_diff(raw_a: bytes, raw_b: bytes) -> float:
-        # Faixa do foreground (y 520..580, x 40..160): acima do PIP (y 1361..1623),
-        # acima das legendas (y>=1466) — só o palco muda com o pan.
+        # Faixa do foreground (y 520..580, x 40..160): acima do PIP (y 1620..1785),
+        # acima das legendas (y>=1520) — só o palco muda com o pan.
         total = 0
         count = 0
         for y in range(520, 581, 4):

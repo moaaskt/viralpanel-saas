@@ -77,6 +77,12 @@ def build_video_segment(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("FFmpeg é obrigatório para montar o b-roll.")
+    # A duração é controlada por -frames:v (contagem exata), NÃO por -t:
+    # o -t 4.0 cortava o 96º frame (o arredondamento de PTS do -ss +
+    # -stream_loop empurra o timestamp dele para 4,0) e o segmento saía
+    # com 95 frames (3,958 s) — o vídeo montado ficava 39,83 s e a medição
+    # de movimento da última cena caía fora do EOF.
+    frames = max(1, int(round(scene_duration * TARGET_FPS)))
     subprocess.run(
         [
             "ffmpeg", "-y",
@@ -84,8 +90,8 @@ def build_video_segment(
             "-stream_loop", "-1",
             "-i", str(clip_path),
             "-vf", _segment_filter(movement, scene_duration),
-            "-t", str(scene_duration),
             "-r", str(TARGET_FPS),
+            "-frames:v", str(frames),
             "-an",
             "-c:v", "libx264",
             "-preset", "veryfast",

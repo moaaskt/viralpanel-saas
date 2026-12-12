@@ -245,3 +245,22 @@ def test_pick_best_prefers_long_enough_portrait_and_closest_height():
         pick_best_clip(clips, 4.0, used_ids={"long"}).clip_id != "long"
     # Sem clipe longo o bastante, aceita o mais longo disponível.
     assert pick_best_clip(clips, 20.0, used_ids=set()).clip_id == "long"
+
+
+def test_pick_best_prefers_title_relevance_over_duration():
+    """Com query, a relevância do título manda: um clipe curto e coerente
+    ganha de um longo e incoerente (o bug do vídeo de teste do memes)."""
+    clips = [
+        Clip(provider="wikimedia", clip_id="File:BBC Micro computer museum.jpg",
+             page_url="u", author="a", license="L", file_url="f",
+             width=720, height=1280, duration=9.0),
+        Clip(provider="wikimedia", clip_id="File:Elephants at the zoo.jpg",
+             page_url="u", author="a", license="L", file_url="f",
+             width=720, height=1280, duration=4.0),
+    ]
+    best = pick_best_clip(clips, 4.0, used_ids=set(), query="elephants zoo")
+    assert best.clip_id == "File:Elephants at the zoo.jpg"
+    # Sem query, o comportamento antigo (folga de duração/altura) continua
+    # valendo: o clipe de 4,0 s casa exato com a cena e ganha do de 9,0 s.
+    best = pick_best_clip(clips, 4.0, used_ids=set())
+    assert best.clip_id == "File:Elephants at the zoo.jpg"

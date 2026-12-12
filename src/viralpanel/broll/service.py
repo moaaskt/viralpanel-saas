@@ -69,8 +69,9 @@ def pick_best_clip(
 
     Ordem de desempate: (1) score título x query (Wikimedia; 0 para ids
     opacos — Pexels/Pixabay/Omni — onde a ordem do provedor manda);
-    (2) ordem do provedor; (3) folga de duração; (4) altura perto de
-    1080. Sem candidato com duração suficiente, aceita o mais longo
+    (2) folga de duração (ou o mais longo, quando nenhum cobre a cena);
+    (3) altura perto de 1080; (4) ordem do provedor.
+    Sem candidato com duração suficiente, aceita o mais longo
     disponível (a montagem estende com o último frame ou o loop — nunca
     deixa a cena vazia por causa disso).
     """
@@ -89,7 +90,7 @@ def pick_best_clip(
             abs(clip.duration - scene_duration) if long_enough else -clip.duration
         )
         height_gap = abs(clip.height - 1080)
-        return (-title_match_score(clip.clip_id, query), index, duration_slack, height_gap)
+        return (-title_match_score(clip.clip_id, query), duration_slack, height_gap, index)
 
     return min(pool, key=score)[1]
 
