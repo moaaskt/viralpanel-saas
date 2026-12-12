@@ -25,6 +25,11 @@ celery_app.conf.update(
         "daily-pipeline-trigger": {
             "task": "viralpanel.tasks.trigger_daily_pipeline",
             "schedule": crontab(hour=1, minute=0),
-        }
+        },
+        # M1: a cada 15 min, enfileira os canais cujo slot de hoje venceu.
+        "channel-pipeline-dispatcher": {
+            "task": "viralpanel.tasks.dispatch_due_channels",
+            "schedule": crontab(minute="*/15"),
+        },
     },
 )

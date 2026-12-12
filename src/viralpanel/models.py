@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from viralpanel.database import Base
@@ -47,6 +47,35 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     tenant: Mapped["Tenant"] = relationship(back_populates="users")
+
+
+class Channel(Base):
+    """Um canal (M1): liga um nicho a um conjunto de contas de rede, com
+    grade de horários, fuso e voz/avatar próprios.
+
+    ``schedule`` é JSON: ``{"tiktok": ["19:00"], "youtube": ["11:00", "19:00"]}``
+    (mesma grade todos os dias; sem entrada, vale a grade do perfil Zunto).
+    """
+
+    __tablename__ = "channels"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("tenants.id"), nullable=False, index=True
+    )
+    niche_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    timezone: Mapped[str] = mapped_column(
+        String(64), default="America/Sao_Paulo", nullable=False
+    )
+    schedule: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    tenant: Mapped["Tenant"] = relationship()
 
 
 class SourceVideo(Base):

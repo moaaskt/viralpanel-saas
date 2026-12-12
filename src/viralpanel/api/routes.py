@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 from viralpanel.api.auth import get_current_user, require_owner
 from viralpanel.api.schemas import (
     AssetSchema,
+    ChannelCreate,
+    ChannelSchema,
+    ChannelUpdate,
     HealthResponse,
     NicheSchema,
     NicheTemaSchema,
@@ -28,8 +31,17 @@ from viralpanel.api.schemas import (
 from viralpanel.config import get_settings
 from viralpanel.database import get_db_session
 from viralpanel.idempotency import IdempotencyManager
-from viralpanel.models import Asset, PipelineRun, Publication, Script, SourceVideo, User
+from viralpanel.models import (
+    Asset,
+    Channel,
+    PipelineRun,
+    Publication,
+    Script,
+    SourceVideo,
+    User,
+)
 from viralpanel.niches import get_niche, load_niches
+from viralpanel.publishing.service import KNOWN_PLATFORMS
 from viralpanel.observability.pagination import (
     TOTAL_COUNT_HEADER,
     apply_list_query,
@@ -335,6 +347,171 @@ def get_niche_api(niche_id: str) -> NicheSchema:
     return _niche_to_schema(niche)
 
 
+# ------------------------------------------------------------------ Canais (M1)
+
+
+def _validate_channel_schedule(schedule: dict | None) -> dict | None:
+    """Valida a grade do canal: {plataforma: ["HH:MM", ...]}.
+
+    Plataformas conhecidas e horários válidos; qualquer desvio vira 400.
+    """
+    if schedule is None:
+        return None
+    if not isinstance(schedule, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="schedule deve ser um objeto {plataforma: [\"HH:MM\", ...]}.",
+        )
+    for platform, slots in schedule.items():
+        if platform not in KNOWN_PLATFORMS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Plataforma desconhecida na grade: {platform!r}.",
+            )
+        if not isinstance(slots, list):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"slots de {platform} devem ser uma lista de horários.",
+            )
+        for slot in slots:
+            try:
+                hour, minute = (int(part) for part in str(slot).split(":"))
+            except (ValueError, AttributeError):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Horário inválido na grade: {slot!r} (use HH:MM).",
+                ) from None
+            if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Horário inválido na grade: {slot!r} (use HH:MM).",
+                )
+    return schedule
+
+
+def _validate_channel_timezone(timezone_name: str) -> str:
+    from zoneinfo import ZoneInfo
+
+    try:
+        ZoneInfo(timezone_name)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Fuso horário inválido: {timezone_name!r}.",
+        ) from None
+    return timezone_name
+
+
+def _get_channel_for_tenant(db: Session, channel_id: str, tenant_id: str) -> Channel:
+    """Canal do tenant; 404 se inexistente ou de outro tenant (M3)."""
+    channel = db.get(Channel, channel_id)
+    if channel is None or channel.tenant_id != tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Canal {channel_id} não encontrado.",
+        )
+    return channel
+
+
+@router.get("/channels", response_model=List[ChannelSchema])
+def list_channels(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> List[Channel]:
+    """Lista os canais do tenant do usuário (M1/M3)."""
+    return db.scalars(
+        select(Channel)
+        .where(Channel.tenant_id == user.tenant_id)
+        .order_by(Channel.created_at)
+    ).all()
+
+
+@router.post(
+    "/channels",
+    response_model=ChannelSchema,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_owner)],
+)
+def create_channel(
+    body: ChannelCreate,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Channel:
+    """Cria um canal no tenant do usuário (só owner)."""
+    try:
+        get_niche(body.niche_id, _NICHES_PATH)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    _validate_channel_timezone(body.timezone)
+    channel = Channel(
+        tenant_id=user.tenant_id,
+        niche_id=body.niche_id,
+        name=body.name,
+        timezone=body.timezone,
+        schedule=_validate_channel_schedule(body.schedule),
+        active=body.active,
+    )
+    db.add(channel)
+    db.commit()
+    db.refresh(channel)
+    return channel
+
+
+@router.get("/channels/{channel_id}", response_model=ChannelSchema)
+def get_channel(
+    channel_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Channel:
+    """Detalhe de um canal do tenant."""
+    return _get_channel_for_tenant(db, channel_id, user.tenant_id)
+
+
+@router.patch(
+    "/channels/{channel_id}",
+    response_model=ChannelSchema,
+    dependencies=[Depends(require_owner)],
+)
+def update_channel(
+    channel_id: str,
+    body: ChannelUpdate,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Channel:
+    """Atualiza nome, fuso, grade ou ativo do canal (só owner)."""
+    channel = _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    if body.name is not None:
+        channel.name = body.name
+    if body.timezone is not None:
+        channel.timezone = _validate_channel_timezone(body.timezone)
+    if body.schedule is not None:
+        channel.schedule = _validate_channel_schedule(body.schedule)
+    if body.active is not None:
+        channel.active = body.active
+    db.commit()
+    db.refresh(channel)
+    return channel
+
+
+@router.delete(
+    "/channels/{channel_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_owner)],
+)
+def delete_channel(
+    channel_id: str,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> None:
+    """Remove um canal do tenant (só owner)."""
+    channel = _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    db.delete(channel)
+    db.commit()
+
+
 @router.post(
     "/runs/trigger",
     response_model=TriggerResponse,
@@ -358,9 +535,13 @@ def trigger_pipeline(
     (Zunto/curiosidades).
     """
     niche = body.niche if body is not None else None
+    channel_id = body.channel_id if body is not None else None
     # Validação ANTES do try/except abaixo: um HTTPException levantado
     # dentro dele seria convertido em 500 pelo handler genérico.
-    if niche is not None:
+    if channel_id is not None:
+        # M1: o canal define nicho/fuso/grade; o nicho do body é ignorado.
+        _get_channel_for_tenant(db, channel_id, user.tenant_id)
+    elif niche is not None:
         try:
             get_niche(niche, _NICHES_PATH)
         except ValueError as exc:
@@ -371,7 +552,11 @@ def trigger_pipeline(
     try:
         mark_stale_runs_failed(db, tenant_id=user.tenant_id)
         from viralpanel.tasks import trigger_daily_pipeline
-        if niche is not None:
+        if channel_id is not None:
+            task = trigger_daily_pipeline.delay(
+                channel_id=channel_id, tenant_id=user.tenant_id
+            )
+        elif niche is not None:
             task = trigger_daily_pipeline.delay(
                 niche=niche, tenant_id=user.tenant_id
             )

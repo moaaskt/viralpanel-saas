@@ -13,7 +13,14 @@ from viralpanel.discovery.tiktok import MockDiscoveryScraper, TikTokDiscoveryScr
 from viralpanel.idempotency import IdempotencyManager
 from viralpanel.media.downloader import MediaDownloader, MockMediaDownloader
 from viralpanel.media.transcriber import MockTranscriber, WhisperTranscriber
-from viralpanel.models import PipelineRun, Publication, Script, SourceVideo
+from viralpanel.models import (
+    Asset,
+    Channel,
+    PipelineRun,
+    Publication,
+    Script,
+    SourceVideo,
+)
 from viralpanel.publishing.base import MockPublisher
 from viralpanel.publishing.service import PublishingService
 from viralpanel.media.visual_gate import SourceVisualQualityError
@@ -103,9 +110,16 @@ def _occupied_publication_slots(db: Session, tz) -> set[tuple[str, datetime]]:
 
 
 def _resolve_publish_schedule(
-    video_id: str, now: datetime | None = None, db: Session | None = None
+    video_id: str,
+    now: datetime | None = None,
+    db: Session | None = None,
+    channel=None,
 ) -> dict[str, datetime]:
-    """Próximo slot livre por plataforma (grade do perfil Zunto) como datetimes aware.
+    """Próximo slot livre por plataforma como datetimes aware.
+
+    Com ``channel`` (M1), a grade e o fuso vêm do canal
+    (``schedule`` JSON: ``{"tiktok": ["19:00"], ...}``). Sem canal, vale a
+    grade do perfil Zunto (comportamento atual).
 
     Cada plataforma recebe o primeiro slot futuro ainda não ocupado por uma
     publicação agendada (tabela publications, status scheduled /
@@ -122,16 +136,32 @@ def _resolve_publish_schedule(
     """
     from zoneinfo import ZoneInfo
 
-    from viralpanel.scripting.zunto import load_default_zunto_profile
+    if channel is not None and channel.schedule:
+        tz = ZoneInfo(channel.timezone or "America/Sao_Paulo")
+        now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
+        occupied = _occupied_publication_slots(db, tz)
 
-    profile = load_default_zunto_profile()
-    tz = ZoneInfo(profile.cfg.get("timezone", "America/Sao_Paulo"))
-    now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
-    occupied = _occupied_publication_slots(db, tz)
+        def slots_for_day(_day) -> dict[str, list[str]]:
+            return {
+                platform: list(slots)
+                for platform, slots in (channel.schedule or {}).items()
+            }
+
+    else:
+        from viralpanel.scripting.zunto import load_default_zunto_profile
+
+        profile = load_default_zunto_profile()
+        tz = ZoneInfo(profile.cfg.get("timezone", "America/Sao_Paulo"))
+        now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
+        occupied = _occupied_publication_slots(db, tz)
+
+        def slots_for_day(day) -> dict[str, list[str]]:
+            return profile.slots_for_day(day)
+
     schedule: dict[str, datetime] = {}
     for day_offset in range(SCHEDULE_LOOKAHEAD_DAYS):
         day = now_local.date() + timedelta(days=day_offset)
-        day_slots = profile.slots_for_day(day)
+        day_slots = slots_for_day(day)
         for platform, slots in day_slots.items():
             if platform in schedule:
                 continue
@@ -252,6 +282,7 @@ def _run_pipeline(
     supervision_service: SupervisionService | None,
     publishing_service: PublishingService | None,
     stop_after: str | None = None,
+    channel=None,
 ) -> dict:
     if stop_after is not None and stop_after != "production":
         raise ValueError(f"Unsupported stop_after stage: {stop_after}")
@@ -407,7 +438,9 @@ def _run_pipeline(
         _set_stage(db, run, "publishing", summary)
         # Um slot livre por plataforma (grade do perfil Zunto): nunca publicar
         # tudo junto imediatamente; a ocupação vem das publicações já agendadas.
-        publish_schedule = _resolve_publish_schedule(final_asset.id, db=db)
+        publish_schedule = _resolve_publish_schedule(
+            final_asset.id, db=db, channel=channel
+        )
         publications = publishing_service.publish_asset(
             db=db,
             asset=final_asset,
@@ -528,6 +561,7 @@ def trigger_daily_pipeline(
     force: bool = False,
     niche: str | None = None,
     tenant_id: str | None = None,
+    channel_id: str | None = None,
 ):
     """Executa a esteira diária (ou retoma/retenta uma run existente).
 
@@ -538,6 +572,10 @@ def trigger_daily_pipeline(
     ``niche`` é o id de um nicho do SaaS (config/niches.yaml): a esteira
     garimpa, roteiriza e legenda com tema, tom da voz e cor da legenda
     daquele nicho. Sem nicho, usa o Zunto (curiosidades).
+
+    ``channel_id`` (M1) dispara a esteira de um canal: o nicho, o fuso e
+    a grade vêm do canal (o ``niche`` do argumento é ignorado). A trava
+    diária leva o canal, para dois canais do mesmo nicho não colidirem.
 
     ``tenant_id`` (M3) isola a run e as linhas que ela cria no tenant do
     usuário que disparou; a trava diária também leva o tenant, para dois
@@ -551,13 +589,32 @@ def trigger_daily_pipeline(
     key = f"daily:{run_date}"
     if tenant_id is not None:
         key = f"{key}:{tenant_id}"
-    if niche is not None:
+    if channel_id is not None:
+        key = f"{key}:channel:{channel_id}"
+    elif niche is not None:
         key = f"{key}:{niche}"
     lock_acquired = False
     if not force:
         lock_acquired = locker.acquire_lock(key, ttl_seconds=6 * 3600)
         if not lock_acquired:
             return {"status": "skipped", "reason": "duplicate", "run_date": run_date}
+
+    # M1: resolver o canal ANTES de montar os serviços (o nicho vem dele).
+    # A sessão curta só lê o canal; a run usa a sessão principal abaixo.
+    if channel_id is not None:
+        resolve_factory = session_factory or SessionLocal
+        with resolve_factory() as resolve_db:
+            channel_row = resolve_db.get(Channel, channel_id)
+            if channel_row is None:
+                if lock_acquired:
+                    locker.release_lock(key)
+                raise ValueError(f"Canal desconhecido: {channel_id!r}")
+            niche = channel_row.niche_id
+            if tenant_id is not None and tenant_id != channel_row.tenant_id:
+                if lock_acquired:
+                    locker.release_lock(key)
+                raise ValueError("tenant_id não corresponde ao canal.")
+            tenant_id = channel_row.tenant_id
 
     if discovery_service is None:
         (
@@ -603,6 +660,8 @@ def trigger_daily_pipeline(
             init_meta = {"run_date": run_date, HEARTBEAT_KEY: datetime.now(timezone.utc).isoformat()}
             if niche is not None:
                 init_meta["niche"] = niche
+            if channel_id is not None:
+                init_meta["channel_id"] = channel_id
             if stop_after is not None:
                 init_meta["stop_after"] = stop_after
             if req_id:
@@ -616,6 +675,8 @@ def trigger_daily_pipeline(
             db.add(run)
             db.commit()
 
+        # M1: o canal (re)carregado na sessão principal, p/ a grade da publicação.
+        channel = db.get(Channel, channel_id) if channel_id is not None else None
         try:
             run.run_metadata = _run_pipeline(
                 run,
@@ -626,6 +687,7 @@ def trigger_daily_pipeline(
                 supervision_service,
                 publishing_service,
                 stop_after=stop_after,
+                channel=channel,
             )
             run.status = "completed"
         except Exception as exc:
@@ -654,3 +716,67 @@ def trigger_daily_pipeline(
             "approval_status": meta.get("approval_status"),
             "published_count": meta.get("published_count", 0),
         }
+
+
+#: Janela do despachante (M1): um slot é considerado "devido" até 15 min
+#: depois do horário marcado — o Beat roda a cada 15 min.
+DISPATCH_SLOT_WINDOW_MINUTES = 15
+
+
+def _channel_slot_due(channel: Channel, now_utc: datetime) -> bool:
+    """True se algum slot de hoje do canal caiu na janela de despacho.
+
+    Sem grade no canal, nada é devido (o canal usa a grade do perfil só
+    quando a esteira roda; o despachante só enfileira canais com grade).
+    """
+    from zoneinfo import ZoneInfo
+
+    schedule = channel.schedule or {}
+    if not schedule:
+        return False
+    try:
+        tz = ZoneInfo(channel.timezone or "America/Sao_Paulo")
+    except Exception:
+        return False
+    now_local = now_utc.astimezone(tz)
+    for slots in schedule.values():
+        for slot in slots or []:
+            try:
+                hour, minute = (int(part) for part in str(slot).split(":"))
+            except (ValueError, AttributeError):
+                continue
+            slot_dt = datetime(
+                now_local.year, now_local.month, now_local.day,
+                hour, minute, tzinfo=tz,
+            )
+            delta_minutes = (now_local - slot_dt).total_seconds() / 60
+            if 0 <= delta_minutes <= DISPATCH_SLOT_WINDOW_MINUTES:
+                return True
+    return False
+
+
+@celery_app.task(name="viralpanel.tasks.dispatch_due_channels")
+def dispatch_due_channels(
+    now: datetime | None = None,
+    session_factory=None,
+):
+    """Despachante do Beat (M1/B5): enfileira uma run por canal ativo
+    cujo slot de hoje caiu na janela de despacho.
+
+    A trava diária de cada canal (``daily:<data>:<tenant>:channel:<id>``)
+    impede duplicata se o Beat rodar duas vezes na mesma janela.
+    """
+    factory = session_factory or SessionLocal
+    now_utc = now or datetime.now(timezone.utc)
+    dispatched: list[str] = []
+    with factory() as db:
+        channels = db.scalars(
+            select(Channel).where(Channel.active.is_(True))
+        ).all()
+        for channel in channels:
+            if _channel_slot_due(channel, now_utc):
+                trigger_daily_pipeline.delay(
+                    channel_id=channel.id, tenant_id=channel.tenant_id
+                )
+                dispatched.append(channel.id)
+    return {"status": "ok", "dispatched": dispatched}

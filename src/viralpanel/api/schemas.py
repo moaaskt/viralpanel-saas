@@ -119,6 +119,45 @@ class TriggerPipelineRequest(BaseModel):
     a esteira roda no comportamento atual (Zunto/curiosidades). A
     existência do nicho é validada na rota (get_niche -> 400), e não
     num validador Pydantic, porque falha de validador viraria 422.
+
+    ``channel_id`` (M1) dispara a esteira de um canal: o nicho, o fuso e
+    a grade vêm do canal, e o ``niche`` do body é ignorado.
     """
 
     niche: Optional[str] = None
+    channel_id: Optional[str] = None
+
+
+class ChannelSchema(BaseModel):
+    """Um canal (M1): nicho + grade de horários + fuso, por tenant."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    tenant_id: str
+    niche_id: str
+    name: str
+    timezone: str
+    schedule: Optional[Dict[str, List[str]]] = None
+    active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChannelCreate(BaseModel):
+    """Criação de canal; a grade é opcional (sem ela, vale o perfil Zunto)."""
+
+    niche_id: str
+    name: str
+    timezone: str = "America/Sao_Paulo"
+    schedule: Optional[Dict[str, List[str]]] = None
+    active: bool = True
+
+
+class ChannelUpdate(BaseModel):
+    """Atualização parcial de canal (só os campos enviados mudam)."""
+
+    name: Optional[str] = None
+    timezone: Optional[str] = None
+    schedule: Optional[Dict[str, List[str]]] = None
+    active: Optional[bool] = None
