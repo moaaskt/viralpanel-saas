@@ -149,10 +149,14 @@ class OmniProvider(BrollProvider):
 
         settings = get_settings()
         self.api_key = (
-            (api_key or os.environ.get("BROLL_OMNI_API_KEY") or settings.gemini_api_key or "").strip()
+            (api_key or os.environ.get("BROLL_OMNI_API_KEY") or settings.broll_omni_api_key
+             or settings.gemini_api_key or "").strip()
             or None
         )
-        self.model = (model or os.environ.get("BROLL_OMNI_MODEL") or "").strip() or None
+        self.model = (
+            (model or os.environ.get("BROLL_OMNI_MODEL") or settings.broll_omni_model or "").strip()
+            or None
+        )
         self.budget = budget or BudgetTracker()
         self.http_post = http_post or _default_http_post
         self.http_get = http_get or _default_http_get

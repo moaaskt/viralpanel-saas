@@ -231,3 +231,69 @@ class BrollService:
             "total_scenes": len(resolved),
             "estimated_cost_usd": round(sum(r.estimated_cost_usd for r in resolved), 4),
         }
+
+    def build_source_video(
+        self,
+        run_id: str,
+        script,
+        voice_duration: float,
+        word_timestamps: list[dict] | None,
+        ass_path: Path | None = None,
+    ) -> dict | None:
+        """Monta e valida o source.mp4 real de um run (V6).
+
+        1. Plano de cenas a partir do rascunho do roteirista (ou automático)
+           com os tempos reais da voz.
+        2. Cascata de b-roll por cena.
+        3. Montagem 1080x1920 com cortes a cada 2–4 s.
+        4. Validador (≥6 clipes distintos, ≥8 cortes, nenhum plano > 4 s,
+           legenda na área segura).
+
+        Devolve ``{"source_path", "plan", "manifest", "validation"}`` ou
+        None quando a montagem/validação falha — o Studio cai então no
+        full_avatar de emergência, com alerta no Telegram (V1/V6).
+        """
+        from viralpanel.broll.montage import assemble_source_video, default_source_path
+        from viralpanel.broll.planner import build_scene_plan
+        from viralpanel.broll.validator import validate_broll_video
+
+        script_text = script.script_text or script.hook or ""
+        metadata = dict(script.metadata_json or {})
+        llm_scenes = metadata.get("scene_drafts") or (
+            (metadata.get("profile") or {}).get("scenes")
+        )
+        plan = build_scene_plan(
+            script_text, word_timestamps, voice_duration, llm_scenes=llm_scenes
+        )
+        metadata["scene_plan"] = plan.to_dict()
+        script.metadata_json = metadata
+
+        resolved = self.resolve_plan(plan, run_id)
+        manifest = self.manifest(resolved)
+        manifest["scene_plan"] = plan.to_dict()
+        source_path = default_source_path(run_id, self.storage)
+        try:
+            assemble_source_video(resolved, plan, source_path)
+        except Exception as exc:
+            logger.warning("Montagem do b-roll falhou no run %s: %s", run_id, exc)
+            return None
+        validation = validate_broll_video(
+            source_path, plan=plan, manifest=manifest, ass_path=ass_path
+        )
+        if not validation.is_valid:
+            logger.warning(
+                "source.mp4 do run %s reprovado no validador: %s",
+                run_id, "; ".join(validation.errors),
+            )
+            return None
+        logger.info(
+            "source.mp4 validado no run %s: %d cenas, %d clipes distintos, %.2fs",
+            run_id, len(plan.scenes), validation.metrics.get("distinct_clips"),
+            validation.metrics.get("duration") or 0,
+        )
+        return {
+            "source_path": source_path,
+            "plan": plan,
+            "manifest": manifest,
+            "validation": validation,
+        }

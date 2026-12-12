@@ -89,6 +89,10 @@ class StudioService:
         # V6: serviço de b-roll (viralpanel.broll) que monta o source.mp4 real
         # a partir do plano de cenas. None = comportamento legado (sem cenas).
         self.broll_service = broll_service
+        # Último manifesto/plan do b-roll produzido (V7): o pipeline grava
+        # em run_metadata (mesmo padrão de voice.last_word_timestamps).
+        self.last_broll_manifest: dict | None = None
+        self.last_scene_plan: dict | None = None
 
     def _find_source_video(self, run_id: str) -> Path | None:
         """Vídeo-fonte real do run, se existir com stream de vídeo; None caso contrário."""
@@ -203,6 +207,28 @@ class StudioService:
                 highlight_color=self.highlight_color,
             )
             generate_subtitles(job_config)
+
+            # 3b. B-roll animado (V6): monta o source.mp4 real a partir do
+            # plano de cenas, com os tempos reais da voz. Sem b-roll (ou com
+            # o vídeo reprovado no validador), cai no full_avatar de
+            # emergência com alerta no Telegram (V1).
+            self.last_broll_manifest = None
+            self.last_scene_plan = None
+            if self.broll_service is not None:
+                try:
+                    broll_result = self.broll_service.build_source_video(
+                        run_id,
+                        script,
+                        voice_duration,
+                        word_timestamps,
+                        ass_path=subtitles_path,
+                    )
+                except Exception as exc:
+                    logger.warning("B-roll falhou no run %s: %s", run_id, exc)
+                    broll_result = None
+                if broll_result is not None:
+                    self.last_broll_manifest = broll_result["manifest"]
+                    self.last_scene_plan = broll_result["plan"].to_dict()
 
             # 4. Composição 9:16 via FFmpeg (layout do perfil: reaction; full_avatar só sem cenas)
             source_video_path = self._find_source_video(run_id)

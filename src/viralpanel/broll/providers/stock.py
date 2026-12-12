@@ -210,7 +210,13 @@ class PexelsProvider(_BaseStockProvider):
     PHOTOS_URL = "https://api.pexels.com/v1/search"
 
     def __init__(self, api_key: str | None = None, **kwargs):
-        super().__init__(api_key=api_key or os.environ.get("PEXELS_API_KEY"), **kwargs)
+        from viralpanel.config import get_settings
+
+        # Ordem: argumento explícito > variável de ambiente > .env (Settings).
+        super().__init__(
+            api_key=api_key or os.environ.get("PEXELS_API_KEY") or get_settings().pexels_api_key,
+            **kwargs,
+        )
 
     def _auth_headers(self) -> dict[str, str]:
         return {"Authorization": self.api_key or ""}
@@ -314,7 +320,13 @@ class PixabayProvider(_BaseStockProvider):
     PHOTOS_URL = "https://pixabay.com/api/"
 
     def __init__(self, api_key: str | None = None, **kwargs):
-        super().__init__(api_key=api_key or os.environ.get("PIXABAY_API_KEY"), **kwargs)
+        from viralpanel.config import get_settings
+
+        # Ordem: argumento explícito > variável de ambiente > .env (Settings).
+        super().__init__(
+            api_key=api_key or os.environ.get("PIXABAY_API_KEY") or get_settings().pixabay_api_key,
+            **kwargs,
+        )
 
     def _auth_headers(self) -> dict[str, str]:
         return {}
