@@ -15,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from viralpanel.dates import today_local
 from viralpanel.niches import Niche
 
 
@@ -76,7 +77,7 @@ class ChannelProfile:
     def pick_topic(self, recent_topics: list[str], day: date | None = None) -> str:
         rotation = self.cfg["discovery"]["topic_rotation"]
         free = [t for t in rotation if t not in recent_topics] or rotation
-        day = day or date.today()
+        day = day or today_local()
         return free[day.toordinal() % len(free)]
 
     def build_prompt(self, transcript: str, topic: str, recent_topics: list[str]) -> str:
@@ -143,7 +144,7 @@ class ChannelProfile:
         Plataformas de crosspost (ex.: facebook, sem publicador) não entram:
         o horário pretendido delas é derivado do Instagram no agendamento.
         """
-        day = day or date.today()
+        day = day or today_local()
         weekend = day.weekday() >= 5  # 5 = sábado, 6 = domingo
         out: dict[str, list[str]] = {}
         for plat, pc in self.cfg["distribution"]["platforms"].items():

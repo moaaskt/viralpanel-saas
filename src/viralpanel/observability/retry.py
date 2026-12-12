@@ -20,12 +20,13 @@ Só falha tenta de novo. Sem duplicar. Tudo registrado.
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from viralpanel.dates import today_local
 from viralpanel.idempotency import IdempotencyManager
 from viralpanel.models import Asset, PipelineRun, Publication, Script
 from viralpanel.publishing.service import PublishingService
@@ -127,7 +128,7 @@ def retry_failed_run(
             "retry_of": original.id,
             "retry_origin": origin,
             "retry_attempted_at": datetime.now(timezone.utc).isoformat(),
-            "run_date": date.today().isoformat(),
+            "run_date": today_local().isoformat(),
         },
     )
     try:

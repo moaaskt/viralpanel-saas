@@ -1,6 +1,6 @@
 import logging
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from viralpanel.celery_app import celery_app
 from viralpanel.config import get_settings
 from viralpanel.database import SessionLocal
+from viralpanel.dates import today_local
 from viralpanel.discovery.service import DiscoveryService
 from viralpanel.discovery.tiktok import MockDiscoveryScraper, TikTokDiscoveryScraper
 from viralpanel.idempotency import IdempotencyManager
@@ -493,7 +494,7 @@ def trigger_daily_pipeline(
     if stop_after is not None and stop_after != "production":
         raise ValueError(f"Unsupported stop_after stage: {stop_after}")
 
-    run_date = run_date or date.today().isoformat()
+    run_date = run_date or today_local().isoformat()
     locker = locker or IdempotencyManager()
     key = f"daily:{run_date}"
     if niche is not None:
