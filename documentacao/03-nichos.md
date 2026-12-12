@@ -53,7 +53,8 @@ animais” e “fatos incríveis sobre cães e gatos”, finanças busca
   a validação — a esteira só repassava `highlight_color`. A
   ligação de fato à esteira foi feita na Fase 1 (B2, branch
   `fase-1-correcoes`, `StudioService` recebe o nicho e deriva
-  `AvatarConfig`/`SubtitleJobConfig`), ainda sem merge.
+  `AvatarConfig`/`SubtitleJobConfig`), mergida em
+  `feature/nichos-saas` em 12/12/2026.
 - **Legenda (amostra no nicho animais):** fonte Montserrat, tamanho
   44, texto branco `#FFFFFF`, fundo preto `#000000`, posição
   inferior-esquerda. Implementado em `niches.py` (`NicheLegenda`,

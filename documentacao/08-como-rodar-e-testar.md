@@ -64,11 +64,11 @@ alembic upgrade head
 ⚠️ **Antes do merge das fases 1 e 2–3, NÃO rode `alembic upgrade
 head` com as branches misturadas:** a Fase 1 e as Fases 2–3
 criaram, cada uma, uma migration **004** diferente (ver
-`README.md` e `10-plano-claude-estado.md`). Na branch principal
-`feature/nichos-saas` ainda só existem 001–003, então aí o comando
-não faz nada se o banco já estiver em dia. Depois do merge, as
-migrations passam a ser 004 (nicho), 005 (canais), 006 (conexões)
-e 007 (tabela `niches`) — números a confirmar na reconciliação.
+`README.md` e `10-plano-claude-estado.md`). **O merge foi
+aplicado em 12/12/2026:** as migrations agora são 004 (nicho),
+005 (tenants), 006 (canais), 007 (conexões), 008 (tabela
+`niches`) e 009 (unicidade composta url+niche), com cabeça única
+em 009 — `alembic upgrade head` pode rodar normalmente.
 
 ## Testar os nichos
 

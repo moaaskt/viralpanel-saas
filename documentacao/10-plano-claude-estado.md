@@ -7,8 +7,9 @@
 >
 > Este arquivo registra **o que o plano pediu, o que foi feito, em
 > que branch, e o que falta** — para o Moacir mostrar ao Claude
-> sem precisar reexplicar. Atualizado em 12/12/2026, só com
-> documentação: nenhuma fase nova foi feita aqui.
+> sem precisar reexplicar. Atualizado em 12/12/2026 com o **merge
+> aplicado**: as três branches foram mescladas em
+> `feature/nichos-saas` (ver "Merge aplicado" abaixo).
 >
 > Prioridades do plano: **P0** — corrigir antes de rodar mais de
 > um nicho ou expor a API fora do localhost; **P1** — necessário
@@ -16,7 +17,7 @@
 > IDs: B = bug, V = vídeo, S = segurança, M = multi-tenant,
 > E = escala, X = externo, D = documentação.
 
-## Fase 1 — Correções P0 ✅ aplicada (branch `fase-1-correcoes`, sem merge)
+## Fase 1 — Correções P0 ✅ aplicada e MERGIDA em `feature/nichos-saas` (12/12/2026, commit `78488ac`)
 
 | ID | O que o plano pediu | Estado |
 |---|---|---|
@@ -27,10 +28,11 @@
 | B5 | Despachante do Beat: uma run por nicho ativo do `niches.yaml` (a entrada única sem nicho foi removida) | ✅ Feito (`dispatch_daily_pipelines`, 01:00). Teste: 3 nichos → 3 runs distintas |
 
 Testes reportados pela fase: suíte 449 passed, 5 failed, 1 skipped;
-os 5 falhos são pré-existentes na base (falta de
-`GEMINI_API_KEY`/`GROQ_API_KEY`); 15 testes novos passando.
+os 5 falhos eram um bug de setup de teste, não falta de chave
+(ver "Merge aplicado" — hoje passam com mocks, sem chave);
+15 testes novos passando.
 
-## Fase 1B — Vídeo animado ✅ aplicada (branch `fase-1b-video-animado`, sem merge)
+## Fase 1B — Vídeo animado ✅ aplicada e MERGIDA em `feature/nichos-saas` (12/12/2026, commit `5c91289`)
 
 | ID | O que o plano pediu | Estado |
 |---|---|---|
@@ -47,7 +49,7 @@ Estimativa do plano (preços de terceiros, não confirmados na
 Google): vídeo de 40 s só de banco custa zero; com 5 s de gancho
 gerado em 720p, cerca de US$ 0,35; 100% gerado, cerca de US$ 2,80.
 
-## Fases 2–3 — Segurança e multi-tenant ✅ aplicadas (branch `fase-2-3-seguranca-multitenant`, sem merge)
+## Fases 2–3 — Segurança e multi-tenant ✅ aplicadas e MERGIDAS em `feature/nichos-saas` (12/12/2026, commit `87427be`, migrations renumeradas 005–008)
 
 | ID | O que o plano pediu | Estado |
 |---|---|---|
@@ -55,23 +57,127 @@ gerado em 720p, cerca de US$ 0,35; 100% gerado, cerca de US$ 2,80.
 | S2 | Front ligado ao login real; token em cookie HttpOnly/Secure/SameSite; `_authenticated` protegido no `beforeLoad` | ✅ Feito (auth-store reescrito, cookie `thisisjustarandomstring` removido). ⚠️ Sem verificação end-to-end no navegador (Playwright/Chromium bloqueado na VM) — rodar antes do merge |
 | S3 | CORS com lista explícita em env; `/media` por rota autenticada ou URL assinada | ✅ Feito (HMAC + expiração; sem assinatura → 403) |
 | S4 | Falhar na subida com `ENV=production` + senha padrão; `celerybeat-schedule*` no `.gitignore` | ✅ Feito (`.gitignore` agora tem `celerybeat-schedule*`) |
-| M1 | Tabela `channels` (`id`, `tenant_id`, `niche_id`, `name`, `timezone`, `schedule`, `active`); trigger por `channel_id`; grade lida do canal | ✅ Feito (migration 005) |
-| M2 | Tabela `connections` com tokens criptografados (Fernet), renovação centralizada, alerta quando expirado, token nunca em log/API | ✅ Feito (migration 006) |
-| M3 | Tabelas `tenants`/`users`, `tenant_id` em `channels`, `runs`, `source_videos`, `scripts`, `assets` e `publications`; filtro por tenant em toda consulta | ✅ Feito (migration 004 — ver conflito abaixo); teste de isolamento A × B |
-| M4 | Tabela `niches` semeada do YAML; tela edita a tabela, com a mesma validação de `niches.py` | ✅ Feito (migration 007, CRUD na API e na tela; nicho criado na tela dispara sem editar arquivo nem reiniciar) |
+| M1 | Tabela `channels` (`id`, `tenant_id`, `niche_id`, `name`, `timezone`, `schedule`, `active`); trigger por `channel_id`; grade lida do canal | ✅ Feito (migration 006) |
+| M2 | Tabela `connections` com tokens criptografados (Fernet), renovação centralizada, alerta quando expirado, token nunca em log/API | ✅ Feito (migration 007) |
+| M3 | Tabelas `tenants`/`users`, `tenant_id` em `channels`, `runs`, `source_videos`, `scripts`, `assets` e `publications`; filtro por tenant em toda consulta | ✅ Feito (migration 005 — ver renumeração abaixo); teste de isolamento A × B |
+| M4 | Tabela `niches` semeada do YAML; tela edita a tabela, com a mesma validação de `niches.py` | ✅ Feito (migration 008, CRUD na API e na tela; nicho criado na tela dispara sem editar arquivo nem reiniciar) |
 
 Testes reportados: back-end 503 passed, 2 skipped, 7 failed (5
 pré-existentes, 2 regressões corrigidas); front `npm run build`
 passa; auth-store 6/6.
 
-## ⚠️ Conflito conhecido antes do merge
+## Merge aplicado (12/12/2026, branch `feature/nichos-saas`)
+
+Ordem do merge (commits no topo da branch, do mais antigo ao
+mais novo):
+
+| Passo | Commit | O que foi feito |
+|---|---|---|
+| Fase 1 | `78488ac` | Merge limpo de `fase-1-correcoes` (migration 004: coluna `niche`) |
+| Renumeração 2–3 | `20ea194` | Migrations da fase 2–3 renumeradas 004–007 → 005–008, encadeadas a partir de 004, sem recriar a coluna `niche` (branch `fase-2-3-renumerada`) |
+| Fase 2–3 | `87427be` | Merge de `fase-2-3-seguranca-multitenant` (renumerada) |
+| Fase 1B | `5c91289` | Merge de `fase-1b-video-animado` (aditivo) |
+| Unicidade url+niche | `1a78d04` | `SourceVideo.url` deixa de ser única sozinha; passa a valer a unicidade composta `(url, niche)` (migration 009; dedupe da descoberta filtra por `(url, niche)`) |
+| Arquivo lixo `-` | `d291dea` | `git rm` do arquivo `-` (conteúdo `RIFFFAKEWAVEHEADER_FOR_TEST`) |
+| 5 testes com chave | `55c5c50` | Os 5 testes que o plano atribuía à falta de `GEMINI_API_KEY`/`GROQ_API_KEY` eram bug de setup: `create_zunto_script_writer` lê settings em dois módulos (`scripting.zunto` e `scripting.gemini`) e os testes só mockavam um — corrigido com mocks nos dois, sem chave e sem rede |
+| Arquivo lixo `-` (reincidência) | `14f3136` | Causa raiz: `test_edge_ws.py` escrevia `Path(cmd[-1])` sem checar; a chamada de silencedetect termina com `-` (stdout). Adicionado o mesmo guarda `if cmd[-1] != "-"` já usado em `test_studio_voice.py`; o arquivo não volta após a suíte |
+
+### Conflitos resolvidos no merge
+
+- **`models.py`:** `SourceVideo`/`Publication`/`PipelineRun` mantêm
+  `niche` (B1) **e** `tenant_id` (M3).
+- **`publishing/service.py`:** a publicação grava `niche` (do
+  vídeo-fonte) **e** `tenant_id` (do asset).
+- **`tasks.py`:** mantidos o `try` externo da Fase 1 (B3: libera a
+  trava em qualquer falha) e o despachante por nicho
+  (`dispatch_daily_pipelines`, B5); encaixados a resolução de
+  canal/nicho da fase 2–3 (M1/M4), `tenant_id` na run,
+  `_stamp_run_tenant` e `dispatch_due_channels` (o Beat tem os
+  dois despachantes).
+- **`studio/service.py` (1B):** `StudioService` aceita `niche`
+  (B2) **e** `notifier`/`broll_service` (V1/V6).
+- **`tasks.py` (1B):** `StudioService` (mock e real) recebe
+  `niche=niche_obj` junto com `notifier`/`broll_service`.
+
+### Alembic — cabeça única e upgrades verificados
+
+- `alembic heads`: **uma única cabeça, `009`**.
+- `upgrade head` num banco SQLite vazio → 009.
+- `upgrade head` num banco em 003 com uma linha semeada por tabela
+  (`source_videos`, `scripts`, `assets`, `runs`, `publications`)
+  → 009; `tenant_id` preenchido com `tenant-default`, colunas
+  `niche` presentes, 9 nichos semeados.
+- Nota: `alembic -x sqlalchemy.url=...` **não** sobrescreve a URL
+  (`env.py` lê a opção principal); usar `Config` +
+  `set_main_option` em Python, como fazem os testes.
+
+### Suíte completa após o merge
+
+**572 passed, 2 skipped, 0 failed** (19:02 min, 12/12/2026).
+Rodar com `TMPDIR=/home/hatch/workspace/.tmp` e
+`--basetemp=/home/hatch/workspace/.tmp/pytest` com caminhos
+absolutos: `/tmp` é tmpfs de 512 MB e encheu na primeira
+execução (falsos falhos); `~` em `--basetemp` não é expandido.
+
+### Teste de ponta a ponta (nicho animais, Telegram)
+
+Script `scripts/e2e_nicho_animais_telegram.py` (roteiro real via
+Gemini, Edge-TTS, b-roll do Wikimedia Commons — não há chaves
+Pexels/Pixabay no `.env` — montagem FFmpeg, supervisão em modo
+supervisionado, prévia no Telegram do Moacir via
+`moa_hermes_agent_bot`, **0 publicações**).
+
+Resultado final (5ª execução, após corrigir GIF no b-roll,
+duração da narração e avatar): **E2E OK** — vídeo 35,4 s,
+1080x1920 h264, layout `reaction` (animado), 13 cenas com
+durações 2,12–3,73 s (cortes de 2–4 s), 9 cenas resolvidas
+(8 fotos + 1 vídeo) e 4 reutilizando clipes, fato "gatos não
+sentem gosto doce" (Li et al., PLoS Genetics 2005),
+`approval_status: awaiting_approval`, 0 publicações, prévia no
+Telegram **message_id 3638**. Quadros conferidos (1 s, 15 s,
+30 s): mascote real, legenda na caixa preta inferior esquerda
+com palavra-chave em laranja `#FB923C` (animais), avatar no
+canto inferior direito. Uma cena (15 s) usa foto de carta
+manuscrita do Commons — pouco relacionada ao tema; é qualidade
+da busca do Commons, não bug do sistema.
+
+Prévias anteriores no Telegram (ignorar): 3633 (fallback
+estático), 3635 (animado, avatar placeholder), 3636 (fallback
+estático, GIF quebrou a montagem), 3637 (fallback estático,
+narração fora de 30–45 s). **Só a 3638 é a prévia válida.**
+
+Ressalvas do E2E:
+
+- **Groq:** verificação do fato falhou em todas as execuções —
+  `llama-3.3-70b-versatile` HTTP 404 `model_not_found`. O modelo
+  foi aposentado pela Groq em 16/08/2026 para tiers gratuitos; o
+  substituto recomendado pela Groq é `openai/gpt-oss-120b`. O
+  pipeline trata como `unverified` (fail-safe, por desenho). A
+  troca do modelo padrão **não foi feita** — decisão do Moacir.
+- **Gemini:** 503 transitório (alta demanda) numa execução; o
+  `FallbackScriptWriter` regenerou e concluiu.
+- **Avatar:** `assets/creator_avatar.png` no repo é um
+  placeholder (quadrado branco sobre preto); o mascote real é
+  `assets/zunto_mascot.png`. O E2E espelha a produção e usa
+  `AVATAR_IMAGE_PATH=assets/zunto_mascot.png` (como o `.env` de
+  produção). Nenhum código foi mudado por isso.
+- Nenhum token ou segredo aparece nos logs do E2E nem nas
+  respostas da API (verificado por busca de padrão de token no
+  log da execução final).
+
+## ⚠️ Conflito conhecido antes do merge — RESOLVIDO no merge
 
 - **Migration 004 duplicada:** a Fase 1 criou
   `004_add_niche_to_source_videos_runs_publications.py` e as
   Fases 2–3 criaram `004_tenants_users_tenant_id.py`. Renumerar
   e reconciliar na ordem Fase 1 → Fase 1B → Fases 2–3.
+  → **Resolvido:** renumeração 005–008 (commit `20ea194`),
+  cabeça única 009, upgrades verificados (ver "Merge aplicado").
 - **Beat em conflito:** B5 (despachante por nicho, 01:00) × M1
   (despachante por canal, a cada 15 min).
+  → **Resolvido:** o Beat mantém os dois despachantes
+  (`dispatch_daily_pipelines` por nicho e
+  `dispatch_due_channels` por canal); testes atualizados.
 
 ## Fases 4–6 — NÃO feitas ⏳ aguardando confirmação do Moacir
 
@@ -113,9 +219,9 @@ está marcado.
 | D2 | 04-esteira | O Facebook agenda nativamente no pipeline | Existe `FacebookPublisher` no `PublishingService`, mas o post da abelha de 11/12 foi agendado via CLI, não por run do pipeline | ✅ Documentação alinhada (04 e 06); confirmar no merge da Fase 1 |
 | D3 | 02-arquitetura | Tabela `candidates` | A tabela é `source_videos` | ✅ Corrigido |
 | D4 | 02-arquitetura | `publications` guarda tema, gancho, voz e avatar | Só tem 7 colunas; o contexto é montado na leitura | ✅ Corrigido (02 e 06); decisão E6 pendente |
-| D5 | 03-nichos, 04-esteira | Avatar e legenda por nicho "implementados" | Na base só existiam classes e validação | ✅ Ligados à esteira na Fase 1 (B2), branch sem merge — registrado em 03 e 04 |
-| D6 | 04-esteira | Celery Beat por horário de cada nicho | Uma única entrada, sem nicho, na base | ✅ Corrigido; despachante por nicho existe na branch da Fase 1 (B5) — registrado em 04 |
-| D7 | 01-visao-geral, 09-cronograma | "A base (nicho = perfil de canal) já está pronta" | Não havia entidade canal nem credenciais por canal | ✅ Corrigido; canal/conexões existem na branch das Fases 2–3 (M1/M2), sem merge — registrado em 01 e 09 |
+| D5 | 03-nichos, 04-esteira | Avatar e legenda por nicho "implementados" | Na base só existiam classes e validação | ✅ Ligados à esteira na Fase 1 (B2) e MERGIDOS em 12/12/2026 — registrado em 03 e 04 |
+| D6 | 04-esteira | Celery Beat por horário de cada nicho | Uma única entrada, sem nicho, na base | ✅ Corrigido; despachante por nicho existe na base e foi MERGIDO (B5) — registrado em 04 |
+| D7 | 01-visao-geral, 09-cronograma | "A base (nicho = perfil de canal) já está pronta" | Não havia entidade canal nem credenciais por canal | ✅ Corrigido; canal/conexões MERGIDOS em 12/12/2026 (M1/M2) — registrado em 01 e 09 |
 | D8 | 09-cronograma | Itens marcados como testados | Não confirmados: testes não foram rodados nesta revisão | ✅ Corrigido: números de testes marcados como reportados, não re-rodados aqui (09) |
 
 **Melhorias estruturais do plano (ainda não feitas):** separar a
@@ -129,13 +235,13 @@ arquitetura em ADRs curtos, começando por X1 e M1.
 
 | Fase | Itens | Estado |
 |---|---|---|
-| 1. Correção | B1–B5 | ✅ Feita, branch separada, sem merge |
-| 1B. Vídeo animado | V1–V7 | ✅ Feita, branch separada, sem merge |
-| 2. Segurança | S1–S4 | ✅ Feita, branch separada, sem merge |
-| 3. Multi-tenant | M1–M4 | ✅ Feita, branch separada, sem merge |
+| 1. Correção | B1–B5 | ✅ Feita e MERGIDA em 12/12/2026 (`78488ac`) |
+| 1B. Vídeo animado | V1–V7 | ✅ Feita e MERGIDA em 12/12/2026 (`5c91289`) |
+| 2. Segurança | S1–S4 | ✅ Feita e MERGIDA em 12/12/2026 (`87427be`) |
+| 3. Multi-tenant | M1–M4 | ✅ Feita e MERGIDA em 12/12/2026 (`87427be`) |
 | 4. Escala | E1–E6 | ⏳ Não feita |
 | 5. Externos | X1–X6 | ⏳ Não feita (X1 e orçamento do V4 são decisões do Moacir) |
-| 6. Documentação | D1–D8 | 🔄 Corrigida na documentação; falta a parte que depende de código (E6, D2) |
+| 6. Documentação | D1–D8 | 🔄 Corrigida na documentação; atualizada com o estado real do merge em 12/12/2026 (esta revisão); falta a parte que depende de código (E6, D2) |
 
 **Como entregar (do plano):** uma branch por fase, a partir de
 `feature/nichos-saas`, e um PR por item com o ID no título (por

@@ -1,8 +1,9 @@
 # 09 — Cronograma: o que já foi feito e o que falta
 
-> Atualizado em 12/12/2026, só com documentação — nenhuma fase
-> nova foi feita nesta atualização. Estado por item: ✅ pronto,
-> 🔄 em andamento (em branch, sem merge), ⏳ falta.
+> Atualizado em 12/12/2026 — **merge das 3 branches aplicado**
+> (Fase 1 → 1B → 2–3, cabeça Alembic única 009, suíte 572
+> passed; ver `10-plano-claude-estado.md`). Estado por item:
+> ✅ pronto, 🔄 em andamento, ⏳ falta.
 >
 > ⚠️ **Correção (D8):** versões anteriores marcavam itens como
 > "testados" sem confirmação. Os números de testes abaixo são os
@@ -63,21 +64,21 @@
 - **Tubarão 26/12 às 19h:** data confirmada; falta cortar as
   pausas de ~0,84s e fechar com pergunta antes de programar.
 
-## ⚠️ Bloqueio antes do merge
+## ✅ Bloqueio antes do merge — RESOLVIDO em 12/12/2026
 
 - **Migration 004 duplicada:** a Fase 1 e as Fases 2–3 criaram,
-  cada uma, uma migration 004 diferente. Renumerar e reconciliar
-  na ordem Fase 1 → Fase 1B → Fases 2–3.
+  cada uma, uma migration 004 diferente. → Renumerada 005–008
+  (commit `20ea194`), cabeça única 009.
 - **Beat em conflito:** despachante por nicho (B5, 01:00) ×
-  despachante por canal (M1, a cada 15 min).
+  despachante por canal (M1, a cada 15 min). → Beat mantém os
+  dois despachantes.
 - **5 falhas pré-existentes na base** (`test_phase17_fail_closed`
-  ×3, `test_zunto_profile` ×2) — fora do escopo do plano do
-  Claude, vale tarefa separada.
+  ×3, `test_zunto_profile` ×2) — **resolvidas no merge**: eram
+  bug de setup de teste (settings lidas em dois módulos), não
+  falta de chave; hoje passam com mocks (commit `55c5c50`).
 
 ## ⏳ Falta
 
-- **Merge das 3 branches** em `feature/nichos-saas`, com a
-  reconciliação acima.
 - **Fases 4–6 inteiras (E1–E6, X1–X6, D1–D8 como código):**
   não feitas, aguardando confirmação do Moacir.
 - **Decisões do dono do produto:** X1 (fonte de conteúdo) e
@@ -96,9 +97,10 @@
 ## Próximos passos (ordem sugerida)
 
 1. Moacir confirma se continua as fases 4–6.
-2. Merge das 3 branches (Fase 1 → 1B → 2–3), reconciliando
+2. ~~Merge das 3 branches (Fase 1 → 1B → 2–3), reconciliando
    migration 004 e o Beat; rodar a suíte completa e anexar o
-   resultado ao PR.
+   resultado ao PR.~~ ✅ Feito em 12/12/2026 (suíte 572 passed,
+   2 skipped, 0 failed; E2E animais no Telegram, msg 3638).
 3. Moacir testa o fork SaaS em casa (`feature/nichos-saas`).
 4. Validar a página de nichos e o vídeo de amostra.
 5. Resolver o token do Facebook e a CI.

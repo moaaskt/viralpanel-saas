@@ -50,7 +50,9 @@ esquerda, base y=1570, no máximo 2 linhas por cartão.
 > diziam que "a base (nicho = perfil de canal) já está pronta".
 > Não estava: não havia entidade canal nem credenciais por canal.
 > O canal e as conexões por canal só passam a existir com a
-> branch `fase-2-3-seguranca-multitenant` (M1/M2), ainda sem merge.
+> branch `fase-2-3-seguranca-multitenant` (M1/M2), mergida em
+> `feature/nichos-saas` em 12/12/2026 (migrations 005–008; ver
+> `10-plano-claude-estado.md`).
 
 ## Princípios
 

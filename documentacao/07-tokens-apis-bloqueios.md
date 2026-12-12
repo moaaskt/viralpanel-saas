@@ -31,7 +31,7 @@ Ver `.env.example` (sem valores): `GEMINI_API_KEY`,
 3. **Sem provedor de geração de vídeo** — a recriação de cenas
    dentro do sistema não tem provedor/chave no `.env`; o Moacir
    precisa escolher/fornecer um. ⚠️ **Fase 1B (V3–V4, branch
-   `fase-1b-video-animado`, sem merge):** banco de vídeos gratuito
+   `fase-1b-video-animado`, mergida em 12/12/2026):** banco de vídeos gratuito
    (Pexels/Pixabay) como fonte principal e IA opcional
    (Gemini Omni Flash) só com teto de custo — orçamento padrão
    **zero**. Sem chave real commitada.
@@ -42,13 +42,13 @@ Ver `.env.example` (sem valores): `GEMINI_API_KEY`,
    Edge só como último fallback.
 5. **Tokens que expiram** — Facebook expirou 09/12; YouTube em
    modo de teste (~7 dias). Renovar antes de cada bateria de testes.
-   ⚠️ **Fase 2–3 (M2, branch sem merge):** conexões por canal com
+   ⚠️ **Fase 2–3 (M2, mergida em 12/12/2026):** conexões por canal com
    token criptografado (Fernet), renovação centralizada e alerta
    quando expirado.
 6. **Instagram em checkpoint** — código vai para o 06, sem opção
    de WhatsApp; postagem manual.
 
-## Segurança — Fase 2 (branch `fase-2-3-seguranca-multitenant`, sem merge)
+## Segurança — Fase 2 (branch `fase-2-3-seguranca-multitenant`, mergida em 12/12/2026)
 
 - **S1:** API sem autenticação na branch principal; na branch da
   Fase 2, JWT por sessão (cookie HttpOnly), papéis owner/viewer,

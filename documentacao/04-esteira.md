@@ -19,8 +19,8 @@ página de nichos do front-end.
   maior score sem filtrar por nicho. A correção adiciona a coluna
   `niche` (indexada) em `source_videos`, `runs` e `publications`
   (migration 004) e filtra `select_best_candidate()` por nicho.
-  Na branch principal, o nicho ainda só existe dentro do JSON
-  `run_metadata`.
+  Antes do merge (12/12/2026), o nicho só existia dentro do JSON
+  `run_metadata`; desde o merge ele é coluna indexada.
 - **Regra:** usa o vídeo garimpado só se não tiver marca d'água nem
   legenda embutida; senão, recria o vídeo.
 - **Bloqueio conhecido:** a garimpagem do TikTok precisa dos cookies
@@ -68,13 +68,14 @@ página de nichos do front-end.
 - **Por nicho:** a cor da legenda vem do nicho
   (`highlight_color`); avatar e legenda personalizáveis quando o
   nicho define (amostra: animais) — ligados à esteira na Fase 1
-  (B2, branch `fase-1-correcoes`), ainda sem merge (ver D5 em
+  (B2, branch `fase-1-correcoes`), mergida em
+  `feature/nichos-saas` em 12/12/2026 (ver D5 em
   `03-nichos.md`).
 - **Validação:** antes de qualquer prévia, o vídeo é conferido
   quadro a quadro (legenda, avatar, pausas, silêncio no final).
 
 > **Vídeo animado — Fase 1B (branch `fase-1b-video-animado`,
-> V1–V7, ainda sem merge):** o vídeo que a esteira entregava era
+> V1–V7, mergida em `feature/nichos-saas` em 12/12/2026):** o vídeo que a esteira entregava era
 > um mascote parado sobre fundo da marca (`full_avatar` como
 > fallback quando não há `source.mp4`). A Fase 1B acrescenta
 > planejador de cenas (`broll/planner.py`, 8–14 cenas por roteiro

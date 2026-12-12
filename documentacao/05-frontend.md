@@ -60,8 +60,9 @@ Arquivo: `frontend/src/features/niches/index.tsx`
 
 - 🔄 Criar/editar nicho pela tela: implementado na branch
   `fase-2-3-seguranca-multitenant` (M4, botão "Novo nicho",
-  editar/excluir por card), ainda sem merge. Na branch principal,
-  os nichos vivem em `config/niches.yaml`.
+  editar/excluir por card), mergida em 12/12/2026. Os nichos
+  agora vivem na tabela `niches` (migration 008), semeada do
+  YAML.
 - ⏳ Personalizar avatar e legenda pela tela (hoje só por YAML,
   com amostra no nicho animais).
 - 🔄 Login real no front-end: implementado na mesma branch (S2 —
