@@ -188,8 +188,38 @@ class BrollService:
                         source="omni",
                         estimated_cost_usd=cost,
                     )
-        # V5 (foto com movimento) estende esta cascata; sem ele, a cena fica
-        # sem resolução e a montagem decide o que fazer (V6).
+        # V5 — foto com movimento (último recurso): foto de banco com zoom e
+        # deslocamento suave (zoompan, em broll/kenburns.py). Nunca um quadro
+        # parado: a montagem (V6) anima a foto pela duração da cena.
+        for provider in self.providers:
+            if not provider.available:
+                continue
+            try:
+                photos = provider.search_photos(scene.visual_query_en)
+            except Exception as exc:
+                logger.warning("Busca de fotos no %s falhou na cena %d: %s", provider.name, scene.index, exc)
+                continue
+            for photo in photos:
+                key = f"{provider.name}:{photo.clip_id}"
+                if key in used_ids:
+                    continue
+                used_ids.add(key)
+                suffix = Path(photo.file_url.split("?")[0]).suffix or ".jpg"
+                local_path = dest / f"scene-{scene.index:02d}-{provider.name}-{photo.clip_id}{suffix}"
+                try:
+                    provider.download(photo, local_path)
+                except Exception as exc:
+                    logger.warning(
+                        "Download da foto %s (%s) falhou: %s; tentando outra.",
+                        photo.clip_id, provider.name, exc,
+                    )
+                    continue
+                return ResolvedScene(
+                    scene_index=scene.index,
+                    clip=photo,
+                    local_path=local_path,
+                    source="photo",
+                )
         return ResolvedScene(scene_index=scene.index)
 
     def manifest(self, resolved: list[ResolvedScene]) -> dict:
