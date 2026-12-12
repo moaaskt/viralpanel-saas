@@ -19,7 +19,7 @@ disparar a esteira e acompanhar o resultado.
 | Tela | Rota | Estado |
 |---|---|---|
 | Dashboard | `dashboard/` | ✅ Pronto (herdado) |
-| **Nichos** | `niches/` | 🔄 Em andamento — página criada, em validação |
+| **Nichos** | `niches/` | ✅ Pronto (commit `4796ddc`) — página criada, em validação pelo Moacir |
 | Publicações | `publications/` | ✅ Pronto |
 | Pipeline / Esteira | `pipeline/` | ✅ Pronto (herdado) |
 | Vídeos | `videos/` | ✅ Pronto (herdado) |
@@ -31,8 +31,10 @@ disparar a esteira e acompanhar o resultado.
 Arquivo: `frontend/src/features/niches/index.tsx`
 (rota em `frontend/src/routes/_authenticated/niches/index.tsx`).
 
-- **Lista os 9 nichos** como cards/botões, via `GET /nichos`
-  (`fetchNiches()` em `frontend/src/services/api.ts`).
+- **Lista os 9 nichos** como cards/botões, via `GET /api/niches`
+  (`fetchNiches()` em `frontend/src/services/api.ts`) — correção
+  D1: a rota tem o prefixo `/api`; versões anteriores desta
+  documentação escreviam `GET /nichos`.
 - **Mostra por nicho:** nome, tema (tópicos e hashtags), tom da voz
   e cor da legenda — com a cor aplicada visualmente no card.
 - **Prévia da personalização:** o card mostra como fica a legenda
@@ -56,9 +58,15 @@ Arquivo: `frontend/src/features/niches/index.tsx`
 
 ## O que falta no front-end
 
-- ⏳ Criar/editar nicho pela tela (hoje os nichos vivem em
-  `config/niches.yaml`).
+- 🔄 Criar/editar nicho pela tela: implementado na branch
+  `fase-2-3-seguranca-multitenant` (M4, botão "Novo nicho",
+  editar/excluir por card), ainda sem merge. Na branch principal,
+  os nichos vivem em `config/niches.yaml`.
 - ⏳ Personalizar avatar e legenda pela tela (hoje só por YAML,
   com amostra no nicho animais).
-- ⏳ Login multi-usuário e seleção de conta/canal por usuário
-  (fora desta fase — ver `01-visao-geral.md`).
+- 🔄 Login real no front-end: implementado na mesma branch (S2 —
+  auth-store reescrito, cookie HttpOnly, `beforeLoad` protege
+  `_authenticated`, sem sessão vai para `/sign-in`), ainda sem
+  merge e sem verificação end-to-end no navegador. Na branch
+  principal, o login continua sendo o do template (cookie
+  `thisisjustarandomstring`, sem validação real).

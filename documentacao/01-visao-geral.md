@@ -33,14 +33,24 @@ esquerda, base y=1570, no máximo 2 linhas por cartão.
 
 ## O que NÃO é SaaS (ainda)
 
-- ⏳ **Login multi-usuário, isolamento de contas, cobrança e planos:**
-  não existe. Hoje há um único dono/uma única conta por rede. O
-  trabalho atual deixa a base pronta (nicho = perfil de canal), sem
-  fingir que já existe multi-usuário.
-- ⏳ **Edição de nicho pelo front-end:** os nichos hoje são definidos
-  em `config/niches.yaml`. Criar/editar nicho pela tela ainda falta.
+- 🔄 **Login multi-usuário, isolamento de contas, cobrança e planos:**
+  implementados na branch `fase-2-3-seguranca-multitenant` (S1–S4,
+  M1–M3: JWT, tenants, canais, conexões com token criptografado),
+  mas **não mergeados** em `feature/nichos-saas`. Na branch principal
+  do SaaS continua valendo: um único dono/uma única conta por rede.
+  Cobrança não existe em nenhuma branch.
+- 🔄 **Edição de nicho pelo front-end:** implementada na mesma
+  branch (M4: tabela `niches` semeada do YAML, CRUD na API e na
+  tela), mas também **não mergeada**. Na branch principal, os
+  nichos continuam definidos em `config/niches.yaml`.
 - ⏳ **Seletor de nicho em produção:** a página existe no front-end
   (ver `05-frontend.md`), mas ainda está em validação.
+
+> ⚠️ **Correção (D7):** versões anteriores desta documentação
+> diziam que "a base (nicho = perfil de canal) já está pronta".
+> Não estava: não havia entidade canal nem credenciais por canal.
+> O canal e as conexões por canal só passam a existir com a
+> branch `fase-2-3-seguranca-multitenant` (M1/M2), ainda sem merge.
 
 ## Princípios
 

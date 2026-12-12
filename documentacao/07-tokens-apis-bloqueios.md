@@ -30,14 +30,40 @@ Ver `.env.example` (sem valores): `GEMINI_API_KEY`,
    limitada. Exportação manual no Chrome do Moacir.
 3. **Sem provedor de geração de vídeo** — a recriação de cenas
    dentro do sistema não tem provedor/chave no `.env`; o Moacir
-   precisa escolher/fornecer um.
+   precisa escolher/fornecer um. ⚠️ **Fase 1B (V3–V4, branch
+   `fase-1b-video-animado`, sem merge):** banco de vídeos gratuito
+   (Pexels/Pixabay) como fonte principal e IA opcional
+   (Gemini Omni Flash) só com teto de custo — orçamento padrão
+   **zero**. Sem chave real commitada.
 4. **Edge-TTS instável** — 403 intermitente; quando cai, não dá
    para regravar narração com a mesma voz (foi o caso do fato 5 do
-   vídeo de 12/12).
+   vídeo de 12/12). ⚠️ **Plano do Claude (X2, fase 5, não feito):**
+   contratar TTS com SLA (ElevenLabs, Azure ou Google) e manter o
+   Edge só como último fallback.
 5. **Tokens que expiram** — Facebook expirou 09/12; YouTube em
    modo de teste (~7 dias). Renovar antes de cada bateria de testes.
+   ⚠️ **Fase 2–3 (M2, branch sem merge):** conexões por canal com
+   token criptografado (Fernet), renovação centralizada e alerta
+   quando expirado.
 6. **Instagram em checkpoint** — código vai para o 06, sem opção
    de WhatsApp; postagem manual.
+
+## Segurança — Fase 2 (branch `fase-2-3-seguranca-multitenant`, sem merge)
+
+- **S1:** API sem autenticação na branch principal; na branch da
+  Fase 2, JWT por sessão (cookie HttpOnly), papéis owner/viewer,
+  `/api/auth/login|logout|me`, sem token → 401.
+- **S2:** login do front-end é o do template na branch principal
+  (cookie `thisisjustarandomstring`); na branch da Fase 2, ligado
+  ao login real, sem verificação end-to-end no navegador.
+- **S3:** CORS aberto (`allow_origins=["*"]` com credenciais) e
+  `/media` público na branch principal; na branch da Fase 2, CORS
+  com lista explícita em env e `/media` por URL assinada (sem
+  assinatura → 403).
+- **S4:** `viraluser`/`viralpass` como padrão no código e no
+  compose; na branch da Fase 2, a aplicação se recusa a iniciar
+  com `ENV=production` e senha padrão, e o `.gitignore` passa a
+  cobrir `celerybeat-schedule*`.
 
 ## O que fazer quando um bloqueio aparecer
 

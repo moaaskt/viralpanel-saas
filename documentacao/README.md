@@ -6,6 +6,36 @@
 > **ViralPanel original:** https://github.com/moaaskt/viralpanel — fica **intacto**, nada é alterado lá.
 > **Última atualização desta documentação:** 12/12/2026
 
+## Estado atual — leia isto primeiro
+
+Esta documentação foi atualizada em 12/12/2026 para refletir o
+estado **do jeito que está**, antes de ser mostrada ao Claude.
+Nada foi mergeado e nenhuma fase nova foi feita nesta atualização —
+só documentação.
+
+- ✅ **Fases 1, 1B, 2 e 3 aplicadas** (B1–B5, V1–V7, S1–S4, M1–M4),
+  mas em **branches separadas, NÃO mergeadas** em
+  `feature/nichos-saas`:
+  - `fase-1-correcoes` — B1 a B5
+  - `fase-1b-video-animado` — V1 a V7
+  - `fase-2-3-seguranca-multitenant` — S1 a S4, M1 a M4
+- ⚠️ **Conflito conhecido antes do merge:** a Fase 1 e as Fases
+  2–3 criaram, cada uma, uma migration **004** diferente
+  (Fase 1: nicho em `source_videos`/`runs`/`publications`;
+  Fases 2–3: `tenants`/`users`/`tenant_id`). É preciso renumerar
+  e reconciliar as migrations na ordem Fase 1 → Fase 1B →
+  Fases 2–3. Também há sobreposição no Beat (despachante por
+  nicho da B5 × despachante por canal da M1, a cada 15 min).
+- ⏳ **Fases 4, 5 e 6 NÃO feitas** (E1–E6, X1–X6, D1–D8 como
+  código): aguardando confirmação do Moacir. As correções de
+  documentação D1–D8 foram aplicadas **nesta pasta**, tanto quanto
+  dá sem mudar código — ver `10-plano-claude-estado.md`.
+- ⏳ **Decisões do dono do produto pendentes:** X1 (fonte de
+  conteúdo — garimpagem de vídeos de terceiros) e o orçamento por
+  vídeo do V4 (hoje padrão zero, nenhuma chamada paga acontece).
+
+Detalhe item a item em `10-plano-claude-estado.md`.
+
 ## O que é
 
 O ViralPanel SaaS é o ViralPanel transformado numa plataforma de vídeos
@@ -32,6 +62,7 @@ outros 8 nichos copiam esse padrão e mudam só o que o nicho define.
 | `07-tokens-apis-bloqueios.md` | Tokens, APIs e bloqueios conhecidos |
 | `08-como-rodar-e-testar.md` | Como rodar, testar e contribuir |
 | `09-cronograma.md` | O que já foi feito e o que falta |
+| `10-plano-claude-estado.md` | Plano do Claude item a item (B, V, S, M, E, X, D) e o estado de cada um |
 
 ## Como ler os estados
 

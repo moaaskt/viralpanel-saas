@@ -49,7 +49,9 @@ No Linux, `--pool=solo` pode ser omitido.
 cd frontend && npm run dev
 ```
 
-O front-end sobe com Vite (por padrão http://localhost:5173).
+O front-end sobe com Vite na porta **3000**
+(http://localhost:3000, `frontend/vite.config.ts`), não na 5173
+padrão do Vite.
 
 ## Migrations
 
@@ -59,8 +61,14 @@ Se o banco estiver desatualizado (ou na primeira subida):
 alembic upgrade head
 ```
 
-Nos commits atuais não há migration nova — se o banco já estiver
-em dia, o comando não faz nada. Rodar é só uma garantia.
+⚠️ **Antes do merge das fases 1 e 2–3, NÃO rode `alembic upgrade
+head` com as branches misturadas:** a Fase 1 e as Fases 2–3
+criaram, cada uma, uma migration **004** diferente (ver
+`README.md` e `10-plano-claude-estado.md`). Na branch principal
+`feature/nichos-saas` ainda só existem 001–003, então aí o comando
+não faz nada se o banco já estiver em dia. Depois do merge, as
+migrations passam a ser 004 (nicho), 005 (canais), 006 (conexões)
+e 007 (tabela `niches`) — números a confirmar na reconciliação.
 
 ## Testar os nichos
 

@@ -10,7 +10,8 @@
   nicho desconhecido), `highlight_color_for_niche()`,
   `avatar_for_niche()`, `legenda_for_niche()`. Cor inválida falha
   na validação (tem que ser hexadecimal).
-- **API:** `GET /niches` e `GET /niches/{niche_id}`.
+- **API:** `GET /api/niches` e `GET /api/niches/{niche_id}`
+  (prefixo `/api` — ver correção D1 em `02-arquitetura.md`).
 - **CLI:** `viralpanel niches` lista os 9; `run-pipeline --niche <id>`
   roda a esteira daquele nicho.
 - **Testes:** `tests/test_niches.py` e `tests/test_niches_api.py`.
@@ -47,11 +48,17 @@ animais” e “fatos incríveis sobre cães e gatos”, finanças busca
 - **Avatar (amostra no nicho animais):** imagem (null = usa a do
   Zunto), tamanho 262, posição inferior-direita, borda na cor do
   nicho (`#FB923C`), largura 6. Implementado em `niches.py`
-  (`NicheAvatar`, `to_avatar_kwargs()`).
+  (`NicheAvatar`, `to_avatar_kwargs()`). ⚠️ **Correção (D5):** na
+  branch principal `feature/nichos-saas`, só existiam as classes e
+  a validação — a esteira só repassava `highlight_color`. A
+  ligação de fato à esteira foi feita na Fase 1 (B2, branch
+  `fase-1-correcoes`, `StudioService` recebe o nicho e deriva
+  `AvatarConfig`/`SubtitleJobConfig`), ainda sem merge.
 - **Legenda (amostra no nicho animais):** fonte Montserrat, tamanho
   44, texto branco `#FFFFFF`, fundo preto `#000000`, posição
   inferior-esquerda. Implementado em `niches.py` (`NicheLegenda`,
-  `ass_margins()`).
+  `ass_margins()`). Mesma ressalva da D5 acima: ligado à esteira
+  só na branch da Fase 1.
 
 ## Fallback
 
@@ -63,6 +70,9 @@ reproduz exatamente esse padrão.
 
 ## Vídeo de amostra
 
-🔄 **Em andamento:** um vídeo de amostra do nicho animais, com
-avatar e legenda personalizados no estilo junto, para o Moacir ver
-como fica. Ele é enviado como prévia no Telegram, não é publicado.
+✅ **Pronto:** vídeo de amostra do nicho animais, com avatar e
+legenda personalizados no estilo junto (o vídeo do gato, borda do
+avatar laranja `#FB923C`, palavra-chave da legenda laranja),
+conferido quadro a quadro e enviado como prévia no Telegram
+(texto 3605, vídeo 3606, título 3607) e na pasta do Drive
+“Zunto — Vídeos para análise”. Não publicado.

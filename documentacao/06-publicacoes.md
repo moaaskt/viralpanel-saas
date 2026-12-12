@@ -25,7 +25,7 @@ histórico.
 |---|---|---|
 | YouTube | ✅ Sim, pelo pipeline | Agendamento nativo |
 | TikTok | ✅ Sim, pelo dispatch (`publish_tiktok_slot.py`) | Best-effort: se o banco estiver fora do ar, o post sai mas a linha fica para o backfill |
-| Facebook | ❌ Não, pelo pipeline | Não há publicador de Facebook no pipeline (`tasks.py`); posts via CLI/API direta só entram via backfill |
+| Facebook | ⚠️ Ver D2 em `04-esteira.md` | Existe `FacebookPublisher` no `PublishingService`; o post da abelha das 19h de 11/12 foi agendado via CLI, não por run do pipeline. Confirmar no merge da Fase 1 |
 | Instagram | ❌ Não | Manual pelo Moacir — só entra via backfill |
 
 ## Backfill (posts manuais)
@@ -43,6 +43,9 @@ histórico.
   (`tests/test_publication_recording.py`).
 - ✅ Enriquecimento com tema/gancho/voz/avatar já está no código
   (commit na `developer` do ViralPanel original e copiado para cá).
+  ⚠️ **Correção (D4):** o enriquecimento acontece **na leitura** —
+  a tabela `publications` tem só 7 colunas e não guarda tema,
+  gancho, voz e avatar (ver `02-arquitetura.md`).
 - 🔄 Para provar de ponta a ponta, falta rodar o backfill contra
   um banco real com dados reais e conferir a tela — ver
   `09-cronograma.md`.
