@@ -90,17 +90,46 @@ def test_build_approval_inline_keyboard_emits_three_granular_rows():
     assert len(rows) == 3
 
     assert rows[0] == [
-        {"text": "TikTok 🎵", "callback_data": "approve_platform:tiktok:run-abc"},
-        {"text": "Instagram 📸", "callback_data": "approve_platform:instagram:run-abc"},
-        {"text": "Facebook 📘", "callback_data": "approve_platform:facebook:run-abc"},
-        {"text": "YouTube ▶️", "callback_data": "approve_platform:youtube:run-abc"},
+        {"text": "TikTok 🎵", "callback_data": "ap:tt:run-abc"},
+        {"text": "Instagram 📸", "callback_data": "ap:ig:run-abc"},
+        {"text": "Facebook 📘", "callback_data": "ap:fb:run-abc"},
+        {"text": "YouTube ▶️", "callback_data": "ap:yt:run-abc"},
     ]
     assert rows[1] == [
-        {"text": "Aprovar Todas ✅", "callback_data": "approve_all:run-abc"},
+        {"text": "Aprovar Todas ✅", "callback_data": "aa:run-abc"},
     ]
     assert rows[2] == [
-        {"text": "Rejeitar ❌", "callback_data": "reject:run-abc"},
+        {"text": "Rejeitar ❌", "callback_data": "rj:run-abc"},
     ]
+
+
+def test_approval_keyboard_fits_64_bytes_with_long_run_id():
+    """E2E inteligencia-artificial 12/12: o formato antigo
+    (approve_platform:instagram:<run_id>) tinha 68 bytes e o Telegram
+    rejeitou o envio com BUTTON_DATA_INVALID. O compacto cabe."""
+    run_id = "e2e-saas-inteligencia-artificial-20261212"
+    markup = build_approval_inline_keyboard(run_id)
+    for row in markup["inline_keyboard"]:
+        for button in row:
+            assert len(button["callback_data"].encode("utf-8")) <= 64
+
+
+def test_approval_keyboard_rejects_run_id_over_64_bytes():
+    with pytest.raises(ValueError, match="64 bytes"):
+        build_approval_inline_keyboard("r" * 60)
+
+
+def test_parse_approval_callback_data_compact_format():
+    c = parse_approval_callback_data("ap:ig:e2e-saas-inteligencia-artificial-20261212")
+    assert c == ApprovalCallback(
+        action="approve_platform",
+        run_id="e2e-saas-inteligencia-artificial-20261212",
+        platform="instagram",
+    )
+    assert parse_approval_callback_data("aa:run-10").action == "approve_all"
+    assert parse_approval_callback_data("rj:run-10").action == "reject"
+    with pytest.raises(ValueError):
+        parse_approval_callback_data("ap:xx:run-10")
 
 
 def test_parse_approval_callback_data_granular_and_backward_compatible():
@@ -168,10 +197,10 @@ def test_supervised_mode_sends_video_preview_and_handles_granular_approve(tmp_pa
 
         rows = client.videos[0]["reply_markup"]["inline_keyboard"]
         assert len(rows) == 3
-        assert rows[0][0]["callback_data"] == f"approve_platform:tiktok:{run_id}"
-        assert rows[0][2]["callback_data"] == f"approve_platform:facebook:{run_id}"
-        assert rows[1][0]["callback_data"] == f"approve_all:{run_id}"
-        assert rows[2][0]["callback_data"] == f"reject:{run_id}"
+        assert rows[0][0]["callback_data"] == f"ap:tt:{run_id}"
+        assert rows[0][2]["callback_data"] == f"ap:fb:{run_id}"
+        assert rows[1][0]["callback_data"] == f"aa:{run_id}"
+        assert rows[2][0]["callback_data"] == f"rj:{run_id}"
 
         decision_tt = service.process_callback(
             db,

@@ -25,22 +25,44 @@ class ApprovalCallback:
 
 
 def build_approval_inline_keyboard(run_id: str) -> dict:
+    """Botões de aprovação com callback_data compacto.
+
+    O Telegram limita callback_data a 64 bytes: o formato antigo
+    (``approve_platform:instagram:<run_id>``) estoura com run_id
+    longo — o E2E de inteligencia-artificial (12/12/2026) falhou no
+    envio com BUTTON_DATA_INVALID (68 bytes). O formato novo usa
+    códigos curtos (``ap:ig:<run_id>``); o parser aceita os dois.
+    """
+    _check_callback_size(f"ap:ig:{run_id}")
+    _check_callback_size(f"aa:{run_id}")
     return {
         "inline_keyboard": [
             [
-                {"text": "TikTok 🎵", "callback_data": f"approve_platform:tiktok:{run_id}"},
-                {"text": "Instagram 📸", "callback_data": f"approve_platform:instagram:{run_id}"},
-                {"text": "Facebook 📘", "callback_data": f"approve_platform:facebook:{run_id}"},
-                {"text": "YouTube ▶️", "callback_data": f"approve_platform:youtube:{run_id}"},
+                {"text": "TikTok 🎵", "callback_data": f"ap:tt:{run_id}"},
+                {"text": "Instagram 📸", "callback_data": f"ap:ig:{run_id}"},
+                {"text": "Facebook 📘", "callback_data": f"ap:fb:{run_id}"},
+                {"text": "YouTube ▶️", "callback_data": f"ap:yt:{run_id}"},
             ],
             [
-                {"text": "Aprovar Todas ✅", "callback_data": f"approve_all:{run_id}"},
+                {"text": "Aprovar Todas ✅", "callback_data": f"aa:{run_id}"},
             ],
             [
-                {"text": "Rejeitar ❌", "callback_data": f"reject:{run_id}"},
+                {"text": "Rejeitar ❌", "callback_data": f"rj:{run_id}"},
             ],
         ]
     }
+
+
+def _check_callback_size(callback_data: str) -> None:
+    if len(callback_data.encode("utf-8")) > 64:
+        raise ValueError(
+            f"callback_data com mais de 64 bytes ({len(callback_data.encode('utf-8'))}): "
+            f"{callback_data!r} — o Telegram rejeita com BUTTON_DATA_INVALID"
+        )
+
+
+#: Códigos curtos de plataforma no callback_data compacto.
+_SHORT_PLATFORMS = {"tt": "tiktok", "ig": "instagram", "fb": "facebook", "yt": "youtube"}
 
 
 def parse_approval_callback_data(callback_data: str) -> ApprovalCallback:
@@ -61,14 +83,25 @@ def parse_approval_callback_data(callback_data: str) -> ApprovalCallback:
             raise ValueError(f"Plataforma ou run_id inválido em callback_data: {callback_data}")
         return ApprovalCallback(action="approve_platform", run_id=run_id, platform=platform)
 
-    if prefix in ("approve_all", "approve"):
+    if prefix == "ap":
+        # Formato compacto (pós-12/12/2026): ap:<tt|ig|fb|yt>:<run_id>.
+        if len(parts) != 3:
+            raise ValueError(f"Formato inválido para ap: {callback_data}")
+        _, code, run_id = parts
+        platform = _SHORT_PLATFORMS.get(code.strip().lower())
+        run_id = run_id.strip()
+        if platform is None or not run_id:
+            raise ValueError(f"Plataforma ou run_id inválido em callback_data: {callback_data}")
+        return ApprovalCallback(action="approve_platform", run_id=run_id, platform=platform)
+
+    if prefix in ("approve_all", "approve", "aa"):
         if len(parts) != 2 or not parts[1].strip():
             raise ValueError(f"Formato inválido para {prefix}: {callback_data}")
         return ApprovalCallback(action="approve_all", run_id=parts[1].strip(), platform=None)
 
-    if prefix == "reject":
+    if prefix in ("reject", "rj"):
         if len(parts) != 2 or not parts[1].strip():
-            raise ValueError(f"Formato inválido para reject: {callback_data}")
+            raise ValueError(f"Formato inválido para {prefix}: {callback_data}")
         return ApprovalCallback(action="reject", run_id=parts[1].strip(), platform=None)
 
     raise ValueError(f"Ação de callback inválida: {callback_data}")

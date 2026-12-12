@@ -281,14 +281,40 @@ def main() -> int:
     generated = None
     script_text = ""
     voice_duration = 0.0
+    # Fica com a MELHOR tentativa (na faixa 30–45s, senão a mais longa
+    # até 45s) — antes ficava com a ÚLTIMA, mesmo que fosse a pior
+    # (o mel: 22,9s na 1ª, 18,6s na 4ª). Se todas ficarem curtas, pede
+    # 2 expansões ao roteirista via fallback_context.
+    best: tuple[float, object, str] | None = None
     for attempt in range(1, 5):
         generated = writer.generate(transcription)
         script_text = generated.full_text
         _, voice_duration = voice.synthesize(script_text, probe_wav)
         print(f"tentativa {attempt}: roteiro {len(script_text)} chars, "
               f"voz {voice_duration:.1f}s, hook={generated.hook!r}")
+        if best is None or voice_duration > best[0]:
+            best = (voice_duration, generated, script_text)
         if 30.0 <= voice_duration <= 45.0:
             break
+    if best is not None and not (30.0 <= best[0] <= 45.0):
+        for extra in range(1, 3):
+            hint = (
+                f"O roteiro anterior ficou com apenas {best[0]:.1f}s de narração; "
+                "reescreva cobrindo TODOS os detalhes da transcrição, com 30 a 45 "
+                "segundos de narração, sem inventar fatos novos."
+            )
+            generated = writer.generate(transcription, fallback_context=hint)
+            script_text = generated.full_text
+            _, voice_duration = voice.synthesize(script_text, probe_wav)
+            print(f"expansão {extra}: roteiro {len(script_text)} chars, "
+                  f"voz {voice_duration:.1f}s, hook={generated.hook!r}")
+            if voice_duration > best[0]:
+                best = (voice_duration, generated, script_text)
+            if 30.0 <= voice_duration <= 45.0:
+                break
+    if best is not None:
+        voice_duration, generated, script_text = best
+        print(f"melhor tentativa: voz {voice_duration:.1f}s")
     print(f"fatos: {len(generated.factual_claims)}; "
           f"verificacao: {[c.verification_status for c in generated.factual_claims]}")
 
