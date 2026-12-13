@@ -346,8 +346,9 @@ run):**
 
 **Pendente:** regerar o vídeo de teste do memes com a correção e
 enviar a prévia no Telegram do Moacir para validação (conferir os
-quadros antes); push da branch; o número de testes da suíte muda
-com os novos testes (atualizar aqui após a rodada final).
+quadros antes); push da branch. Suíte após a correção: **642 passed,
+2 skipped, 0 failed** (21:55 min, 12/12/2026, baseline 616 passed —
++26 testes novos).
 
 ### D1–D8 — Documentação (fase 6)
 

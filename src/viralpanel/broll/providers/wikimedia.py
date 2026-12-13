@@ -36,8 +36,50 @@ USER_AGENT = (
 PHOTO_MIMES = ("image/jpeg", "image/png")
 
 
+#: Palavras que não carregam assunto no título de um arquivo do Commons.
+#: "video"/"youtube" aparecem em qualquer thumb de vídeo do YouTube
+#: ("Watergate Pie ... - YouTube - 0-9-53.jpg"); "old" aparece em
+#: "Good Old Fashioned" e "500 million year old". Contar essas palavras
+#: faz uma torta ou um rosto aleatório "casar" com a query
+#: "old youtube video" — foi o que colocou a torta e o rosto da
+#: Susan Scott no gancho do vídeo de teste do memes (12/12/2026).
+#: O score só conta palavras com assunto: o que sobra depois de
+#: tirar essas.
+GENERIC_TITLE_WORDS = frozenset({
+    "video", "youtube", "photo", "image", "picture", "file",
+    "old", "new", "the", "a", "an", "of", "in", "on", "at",
+    "and", "with", "for", "to", "from", "by",
+})
+
+
+def meaningful_query_words(query: str | None) -> list[str]:
+    """Palavras da query que carregam assunto (sem as genéricas)."""
+    if not query:
+        return []
+    import re
+
+    return [
+        w for w in re.findall(r"[a-zà-ú0-9]+", query.lower())
+        if w not in GENERIC_TITLE_WORDS
+    ]
+
+
+def min_title_match_score(query: str | None) -> int:
+    """Score mínimo para um clipe casar com a cena.
+
+    Query com 3+ palavras de assunto exige 2 acertos no título —
+    1 acerto só (ex.: "video" ou "old") já provou deixar entrar
+    torta e rosto aleatório no gancho. Query curta (1–2 palavras
+    de assunto) exige 1 acerto. Query só com palavras genéricas
+    ("old youtube video" → nenhuma de assunto) não casa com nada:
+    o score é sempre 0 e a cena fica sem resolução (reuso de
+    clipe próximo) em vez de ganhar um visual aleatório.
+    """
+    return 2 if len(meaningful_query_words(query)) >= 3 else 1
+
+
 def title_match_score(title: str, query: str | None) -> int:
-    """Quantas palavras da busca aparecem no título do arquivo.
+    """Quantas palavras COM ASSUNTO da busca aparecem no título do arquivo.
 
     A busca do Commons é full-text (descrição, categorias): uma busca
     por "sweet taste" devolve foto de sobremesa, retrato de marajá e
@@ -46,12 +88,19 @@ def title_match_score(title: str, query: str | None) -> int:
     assunto ("Confused cat.jpg" vs. "Portrait painting of Maharaja
     Ranjit Singh).
 
+    Palavras genéricas ("video", "youtube", "old", ...) NÃO contam:
+    elas aparecem em qualquer título e deixavam entrar visual
+    incoerente — a torta Watergate e o rosto da Susan Scott no
+    gancho do vídeo de teste do memes (query "old youtube video",
+    score antigo 1 por "youtube"/"video"). Com o score novo, as
+    duas dão 0 e o clipe é recusado (ver ``min_title_match_score``).
+
     Pública porque a escolha do clipe (``pick_best_clip``), o reuso de
     buraco (``montage``) e o validador usam o mesmo sinal: um clipe só
-    é coerente com a cena quando pelo menos uma palavra da query está
-    no título (score >= 1). Provedores de id opaco (Pexels/Pixabay/
-    Omni) devolvem 0 para tudo — a busca deles já é por query, então
-    a ordem do provedor manda nesses casos.
+    é coerente com a cena quando o score atinge
+    ``min_title_match_score(query)``. Provedores de id opaco
+    (Pexels/Pixabay/Omni) devolvem 0 para tudo — a busca deles já é
+    por query, então a ordem do provedor manda nesses casos.
     """
     if not query:
         return 0
@@ -61,7 +110,7 @@ def title_match_score(title: str, query: str | None) -> int:
         return set(re.findall(r"[a-zà-ú0-9]+", text.lower()))
 
     title_words = words(title.replace("File:", ""))
-    return sum(1 for w in words(query) if w in title_words)
+    return sum(1 for w in meaningful_query_words(query) if w in title_words)
 
 
 # Compatibilidade: o nome privado era usado em testes e no ranking interno.

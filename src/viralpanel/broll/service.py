@@ -13,7 +13,7 @@ from pathlib import Path
 
 from viralpanel.broll.planner import ScenePlan
 from viralpanel.broll.providers import BrollProvider, Clip, RateLimitError
-from viralpanel.broll.providers.wikimedia import title_match_score
+from viralpanel.broll.providers.wikimedia import min_title_match_score, title_match_score
 from viralpanel.storage import StorageManager
 
 logger = logging.getLogger(__name__)
@@ -99,12 +99,14 @@ def clip_matches_scene(clip: Clip, query: str | None, provider: BrollProvider) -
     """True quando o clipe tem relação com a query da cena.
 
     Só é exigível quando o id do provedor é um título (Wikimedia):
-    pelo menos uma palavra da query no título. Provedores de id opaco
+    o score de palavras com assunto precisa atingir
+    ``min_title_match_score(query)`` — 2 acertos para query com 3+
+    palavras de assunto, 1 para query curta. Provedores de id opaco
     (Pexels/Pixabay/Omni) sempre passam — a busca deles já é por query.
     """
     if not getattr(provider, "ids_are_titles", False):
         return True
-    return title_match_score(clip.clip_id, query) >= 1
+    return title_match_score(clip.clip_id, query) >= min_title_match_score(query)
 
 
 class BrollService:
@@ -209,11 +211,12 @@ class BrollService:
                 if clip is None:
                     break
                 if not clip_matches_scene(clip, scene.visual_query_en, provider):
-                    # O melhor candidato não tem relação com a cena (título
-                    # sem nenhuma palavra da query): não usar. Tenta o
-                    # próximo provedor em vez de publicar um visual
+                    # O melhor candidato não tem relação com a cena (score
+                    # de palavras com assunto abaixo do mínimo): não usar.
+                    # Tenta o próximo provedor em vez de publicar um visual
                     # incoerente — foi assim que o computador de museu e a
-                    # abelha pararam no vídeo do memes.
+                    # abelha pararam no vídeo do memes, e a torta Watergate
+                    # e o rosto da Susan Scott no gancho da 2ª tentativa.
                     logger.warning(
                         "Clipe %s (%s) sem relação com %r na cena %d; "
                         "tentando o próximo provedor.",

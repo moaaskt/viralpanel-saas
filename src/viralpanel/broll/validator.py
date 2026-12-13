@@ -29,7 +29,7 @@ from typing import Any
 from viralpanel.branding import SafeZones9x16
 from viralpanel.broll.kenburns import extract_frame_rgb, mean_abs_diff_rgb
 from viralpanel.broll.planner import ScenePlan
-from viralpanel.broll.providers.wikimedia import title_match_score
+from viralpanel.broll.providers.wikimedia import min_title_match_score, title_match_score
 from viralpanel.studio.validator import MediaQualityValidator, ValidationResult
 from viralpanel.studio.voice import probe_duration
 
@@ -155,8 +155,9 @@ def validate_broll_video(
             )
 
     # 3b. Coerência visual: o clipe de cada cena tem relação com a query
-    # dela (título com pelo menos uma palavra da query). Só vale para
-    # provedores de título (Wikimedia); ids opacos passam direto.
+    # dela (score de palavras com assunto >= min_title_match_score).
+    # Só vale para provedores de título (Wikimedia); ids opacos passam
+    # direto.
     if plan is not None and manifest is not None:
         scenes_by_index = {s.index: s for s in plan.scenes}
         relevance: dict[int, int] = {}
@@ -170,7 +171,7 @@ def validate_broll_video(
                 continue
             score = title_match_score(clip.get("id") or "", scene.visual_query_en)
             relevance[scene.index] = score
-            if score < 1:
+            if score < min_title_match_score(scene.visual_query_en):
                 errors.append(
                     f"Cena {scene.index} incoerente: clipe "
                     f"{clip.get('id')!r} sem relação com a query "
