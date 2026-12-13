@@ -389,11 +389,9 @@ Falso positivo conhecido: a borboleta "Question Mark" casa com
 resolveria.
 
 **Pendente:** push da branch (sem force-push, sem merge até ele
-pedir); validação do Moacir da prévia (msg 3717). Suíte após a
-correção: **642 passed, 2 skipped, 0 failed** (21:55 min,
-12/12/2026, baseline 616 passed — +26 testes novos); rodada
-final da suíte completa em andamento após os commits `505c700` /
-`88feb84` (atualizar o número aqui quando terminar).
+pedir); validação do Moacir da prévia (msg 3717). Suíte final
+após todos os commits: **643 passed, 2 skipped, 0 failed**
+(21:43 min, 12/12/2026; baseline 616 passed — +27 testes novos).
 
 ### D1–D8 — Documentação (fase 6)
 
