@@ -102,7 +102,7 @@ página de nichos do front-end.
 >
 > **Correção 12/12/2026 (branch
 > `fix/saas-test-video-motion-coherence`, commits `2380ca7`,
-> `2e3e3bb`, `e9ff860`):** o vídeo de teste do nicho memes
+> `2e3e3bb`, `e9ff860`, `f613998`):** o vídeo de teste do nicho memes
 > ("Me at the zoo", 31,46 s) saiu como slides estáticos e
 > incoerentes — e a legenda estava no v8 antigo. Diagnóstico:
 > (1) a montagem forçava `slow_zoom_in` em todas as cenas e o zoom
@@ -136,6 +136,50 @@ página de nichos do front-end.
 > honesta: sem chaves Pexels/Pixabay, o b-roll vem só do Wikimedia
 > Commons e alguma cena pode continuar fora do tema — a relevância
 > é best-effort com score + porta do validador.
+>
+> **Rodada 2 da correção (mesma noite, commits `505c700`,
+> `ace8910`):** a 2ª tentativa do vídeo de teste (31,4 s, 12 cenas)
+> confirmou movimento (dif. 25–63 por cena) e o padrão 12/12
+> (legenda rosa do nicho memes, borda preta, sem caixa; avatar
+> 165px) — mas o gancho ainda trazia rosto aleatório e torta
+> Watergate para a query "old youtube video": o score contava
+> qualquer palavra da query, e "youtube"/"video"/"old" casam com
+> qualquer título. Correções: (a) `title_match_score` só conta
+> palavras COM ASSUNTO (`GENERIC_TITLE_WORDS` em
+> `broll/providers/wikimedia.py` — video, youtube, photo, image,
+> old, new, preposições...); (b) `min_title_match_score(query)`:
+> 2 acertos para query com 3+ palavras de assunto, 1 para query
+> curta — query só com palavras genéricas não casa com nada e a
+> cena fica sem resolução (reuso de clipe próximo) em vez de
+> ganhar lixo; o gate vale no pick, no fallback de foto e no
+> validador (`clip_matches_scene` centraliza a regra);
+> (c) o prompt do roteirista
+> (`src/viralpanel/prompts/zunto_scriptwriter.md`, herdado por
+> todos os nichos via `ChannelProfile.from_niche`) agora exige
+> `visual_query_en` CONCRETA e pesquisável (animal, lugar, objeto)
+> e proíbe conceito abstrato ("historic moment", "screenshot",
+> "servers loading") e palavra genérica sozinha — o problema
+> nascia no roteirista, não na escolha do clipe: a 4ª tentativa
+> trouxe formulário hebraico, rosto aleatório e o Modi descendo do
+> trem para "old computer screen" / "historic youtube screenshot".
+> **Caso fail-closed visto ao vivo:** a 3ª tentativa (plano fraco
+> do roteirista reserva, Gemini com cota esgotada) resolveu só 5
+> clipes distintos para 14 cenas e o validador reprovou
+> ("Poucos clipes distintos: 5, mínimo 6") — o studio caiu no
+> `full_avatar` de emergência, como desenhado, em vez de publicar
+> um vídeo repetitivo. **Resultado final:** 5ª tentativa (prompt
+> novo) — 31,3 s, 11 cenas, 11/11 resolvidas, zero reuso,
+> movimento 18,8–63,8 por cena, legenda/avatar no padrão 12/12,
+> fato verificado; prévia enviada ao Telegram do Moacir (msg
+> 3717, `awaiting_approval`, 0 publicações). Ressalvas honestas
+> da QA: cena 4 mostra um besouro do San Diego Zoo (não o
+> elefante da narração); cena 6 é o desenho Heffer Wolfe
+> (personagem de TV, fraco mas no gênero do nicho memes); o
+> roteiro diz "mais de cinquenta horas enviadas por minuto"
+> (o número real é 500+/min — "mais de cinquenta" é verdade,
+> mas subestima). Falso positivo conhecido do score por título:
+> a borboleta "Question Mark" casa com "question mark neon" —
+> só entendimento de imagem resolveria.
 
 ## 5. Prévia e aprovação
 

@@ -281,7 +281,7 @@ de animais). Layout, voz, fato e animação estão certos; a relevância
 das imagens melhora com chave de banco comercial. O Moacir valida
 os vídeos em 13/12/2026.
 
-## Correção do vídeo de teste — 12/12/2026 (noite) 🔄 em andamento
+## Correção do vídeo de teste — 12/12/2026 (noite) ✅ concluída (aguardando validação do Moacir)
 
 O Moacir rejeitou o vídeo de teste do memes (msg 3666) na noite de
 12/12: sequência de imagens estáticas sem animação, visuais sem
@@ -295,7 +295,10 @@ Branch de trabalho: `fix/saas-test-video-motion-coherence`
 (a partir de `feature/nichos-saas`, **sem merge** na branch padrão
 até ele pedir). Commits: `2380ca7` (movimento + coerência),
 `2e3e3bb` (legenda/avatar no padrão 12/12), `e9ff860` (testes no
-novo padrão + regressão do vídeo de teste).
+novo padrão + regressão do vídeo de teste), `f613998` (zoom real
+por zoompan + padrão 12/12 sem furos), `505c700` (score de
+relevância só com palavras de assunto + mínimo 2), `88feb84`
+(prompt do roteirista: só query concreta e pesquisável).
 
 **Diagnóstico (confirmado nos quadros do vídeo e nos artefatos da
 run):**
@@ -344,11 +347,53 @@ run):**
   vídeo em 166x166 e o renderer escala de volta para 165 no
   overlay; o avatar real (`png`/`rgba`) aceita 165 ímpar.
 
-**Pendente:** regerar o vídeo de teste do memes com a correção e
-enviar a prévia no Telegram do Moacir para validação (conferir os
-quadros antes); push da branch. Suíte após a correção: **642 passed,
-2 skipped, 0 failed** (21:55 min, 12/12/2026, baseline 616 passed —
-+26 testes novos).
+**Rodada 2 — coerência do gancho (mesma noite, commits `505c700`,
+`88feb84`):** a 2ª tentativa do vídeo (34,1 s, 12 cenas) confirmou
+movimento (dif. 25–63 por cena) e o padrão 12/12, mas o gancho
+ainda trazia rosto aleatório e torta Watergate para a query "old
+youtube video" — o score contava qualquer palavra da query, e
+"youtube"/"video"/"old" casam com qualquer título. Correções:
+`title_match_score` só conta palavras COM ASSUNTO
+(`GENERIC_TITLE_WORDS` — video, youtube, photo, image, old, new,
+preposições...); `min_title_match_score`: 2 acertos para query
+com 3+ palavras de assunto, 1 para query curta; o gate vale no
+pick, no fallback de foto e no validador. E o prompt do roteirista
+(`zunto_scriptwriter.md`, herdado por todos os nichos) passou a
+exigir `visual_query_en` CONCRETA e pesquisável e a proibir
+conceito abstrato — o problema nascia no roteirista: a 4ª
+tentativa trouxe formulário hebraico, rosto aleatório e o Modi
+descendo do trem para "old computer screen" / "historic youtube
+screenshot". **Caso fail-closed visto ao vivo:** a 3ª tentativa
+(plano fraco do roteirista reserva, Gemini com cota esgotada)
+resolveu só 5 clipes distintos para 14 cenas e o validador
+reprovou ("Poucos clipes distintos: 5, mínimo 6") — o studio caiu
+no `full_avatar` de emergência, como desenhado.
+
+**Resultado final — prévia enviada (msg 3717):** 5ª tentativa,
+31,3 s, 11 cenas, **11/11 resolvidas, zero reuso**, movimento
+18,8–63,8 por cena, legenda rosa do nicho memes com borda preta
+sem caixa (58px, base y=1660), avatar 165px, fato verificado,
+gancho com elefantes no zoológico ("elephants zoo") e CTA final
+("Qual foi o primeiro vídeo que você viu no YouTube?").
+Enviada ao Telegram do Moacir em 12/12/2026 ~22:15 pela
+`SupervisionService` (modo supervisionado): **mensagem 3717**,
+`approval_status: awaiting_approval`, **0 publicações** — nada
+publicou em nenhuma rede. Ressalvas honestas da QA (conferir
+antes de aprovar): cena 4 mostra um besouro do San Diego Zoo (não
+o elefante da narração); cena 6 é o desenho Heffer Wolfe
+(personagem de TV, fraco mas no gênero do nicho memes); o roteiro
+diz "mais de cinquenta horas enviadas por minuto" (o número real
+é 500+/min — "mais de cinquenta" é verdade, mas subestima).
+Falso positivo conhecido: a borboleta "Question Mark" casa com
+"question mark neon" por título — só entendimento de imagem
+resolveria.
+
+**Pendente:** push da branch (sem force-push, sem merge até ele
+pedir); validação do Moacir da prévia (msg 3717). Suíte após a
+correção: **642 passed, 2 skipped, 0 failed** (21:55 min,
+12/12/2026, baseline 616 passed — +26 testes novos); rodada
+final da suíte completa em andamento após os commits `505c700` /
+`88feb84` (atualizar o número aqui quando terminar).
 
 ### D1–D8 — Documentação (fase 6)
 

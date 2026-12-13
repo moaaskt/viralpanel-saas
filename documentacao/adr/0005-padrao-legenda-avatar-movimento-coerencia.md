@@ -28,10 +28,27 @@
 3. **Coerência título x query:** a escolha do clipe ordena por
    relevância do título primeiro (só para provedores cujo id é o
    título — Wikimedia Commons); a busca nunca relaxa abaixo de 2
-   palavras. O validador reprova cena incoerente (score 0) e cena
-   parada (diferença média < 1,0 entre o início e o fim do plano).
+   palavras. O validador reprova cena incoerente e cena parada
+   (diferença média < 1,0 entre o início e o fim do plano).
    Falhar fechado: build reprovado cai no `full_avatar` com alerta
    no Telegram — nunca vai para prévia.
+   **Rodada 2 (mesma noite, commits `505c700`, `88feb84`):**
+   (a) o score só conta palavras COM ASSUNTO
+   (`GENERIC_TITLE_WORDS`: video, youtube, photo, image, old, new,
+   preposições... — "youtube"/"video"/"old" casavam com qualquer
+   título e colocaram torta e rosto aleatório no gancho);
+   (b) `min_title_match_score`: 2 acertos para query com 3+
+   palavras de assunto, 1 para query curta — query só com palavras
+   genéricas não casa com nada e a cena fica sem resolução (reuso
+   de clipe próximo) em vez de ganhar lixo; o gate vale no pick,
+   no fallback de foto e no validador;
+   (c) o prompt do roteirista exige `visual_query_en` CONCRETA e
+   pesquisável (animal, lugar, objeto) e proíbe conceito abstrato
+   ("historic moment", "screenshot", "servers loading") e palavra
+   genérica sozinha — o problema nascia no roteirista, não na
+   escolha do clipe. Falso positivo conhecido: a borboleta
+   "Question Mark" casa com "question mark neon" por título — só
+   entendimento de imagem resolveria, fora do escopo desta ADR.
 4. **Duração exata do segmento:** controlada por `-frames:v`
    (contagem exata), não por `-t` — o `-t` cortava o último frame
    e o vídeo saía 39,83 s em vez de 40 s.

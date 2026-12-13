@@ -111,6 +111,37 @@ sem legenda dupla, movimento visível em cada plano. Se o validador
 reprovar (cena incoerente ou parada), a run cai no `full_avatar`
 com alerta no Telegram — não é prévia válida.
 
+**QA antes do envio (recomendado):** gerar com pausa antes do
+Telegram — o driver `/tmp/e2e_memes_qa.py` (não versionado; replica
+o script E2E e para antes de enviar) deixa o vídeo final e o
+estado (`qa-state.json`: manifesto de clipes + plano de cenas) em
+`~/workspace/.tmp/e2e-saas-1212/memes/`. Extrair quadros a 1 fps,
+conferir cada cena contra a narração e medir o movimento por cena
+(`extract_frame_rgb` + `mean_abs_diff_rgb`, em
+`broll/kenburns.py` — tem que ser >> 1,0 em todas). Só depois de
+aprovado, enviar pelo mesmo caminho do E2E
+(`SupervisionService.handle_post_production`, modo supervisionado
+→ `awaiting_approval`, 0 publicações). Foi assim que a prévia do
+memes de 12/12/2026 foi validada (msg 3717): 3 gerações foram
+reprovadas na QA antes do envio (gancho com torta/rosto,
+fallback `full_avatar` por poucos clipes distintos, gancho com
+formulário/rosto/Modi) e só a 5ª foi enviada.
+
+**Falhas transitórias conhecidas na geração (12/12/2026):**
+- *Edge-TTS fecha a conexão* após ~2 sínteses rápidas seguidas
+  ("Conexão fechada pelo servidor" — throttle do endpoint; o
+  `edge-tts`/aiohttp falha junto com SSL). Não é bug do código:
+  esperar e tentar de novo (o driver de QA tem retry com pausa
+  de 20 s). O `DirectEdgeTTSVoiceSynthesizer` (WebSocket stdlib
+  via CONNECT no proxy) é o primeiro da cadeia por funcionar
+  atrás do proxy de saída da VM; conexão direta sem proxy falha
+  com `WRONG_VERSION_NUMBER` (a VM só sai pelo proxy).
+- *Gemini com cota esgotada (429):* o roteirista cai para o
+  fallback Groq (`openai/gpt-oss-120b`) — o roteiro sai, mas o
+  plano de cenas tende a ser pior (queries abstratas). Se a
+  geração falhar fechado por isso, esperar a cota ou aceitar o
+  plano do Groq e conferir os quadros com mais rigor.
+
 ## Rodar os testes
 
 ```bash
