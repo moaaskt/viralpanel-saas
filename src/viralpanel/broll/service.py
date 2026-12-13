@@ -28,7 +28,7 @@ class ResolvedScene:
     scene_index: int
     clip: Clip | None = None
     local_path: Path | None = None
-    source: str | None = None  # "stock" | "omni" | "photo" | None
+    source: str | None = None  # "generated" | "stock" | "omni" | "photo" | None
     estimated_cost_usd: float = 0.0
 
     @property
@@ -123,6 +123,7 @@ class BrollService:
         storage: StorageManager | None = None,
         generative_provider: BrollProvider | None = None,
         max_generative_scenes_per_video: int = 2,
+        generated_clips_dir: Path | str | None = None,
     ):
         from viralpanel.broll.providers.stock import default_stock_providers
 
@@ -149,6 +150,76 @@ class BrollService:
         # até N cenas-chave por vídeo; o teto de custo é do próprio provedor.
         self.generative_provider = generative_provider
         self.max_generative_scenes_per_video = max_generative_scenes_per_video
+        # Clipes pré-gerados no Google Flow (custo zero): pasta com um
+        # arquivo por cena (scene-00.mp4, scene-01.mp4, ...). None = sem
+        # clipes gerados; a cascata começa no b-roll. O diretório também
+        # pode ser passado por chamada em resolve_plan/build_source_video.
+        self.generated_clips_dir: Path | None = (
+            Path(generated_clips_dir) if generated_clips_dir else None
+        )
+
+    def _resolve_generated_clip(
+        self, scene, dest: Path
+    ) -> ResolvedScene | None:
+        """Clipe pré-gerado no Flow para a cena, validado fail-closed.
+
+        Devolve o ResolvedScene quando o clipe existe e passa na validação
+        (retrato, duração mínima, movimento, sem texto embutido persistente).
+        Devolve None quando não há clipe ou ele foi reprovado — a cena cai
+        para a cascata de b-roll, nunca trava o vídeo nem entra torta.
+        """
+        from viralpanel.broll.generated import find_generated_clip, validate_generated_clip
+
+        generated_dir = self.generated_clips_dir
+        if generated_dir is None:
+            return None
+        clip_path = find_generated_clip(generated_dir, scene.index)
+        if clip_path is None:
+            return None
+        validation = validate_generated_clip(clip_path, scene.duration)
+        if not validation.is_valid:
+            logger.warning(
+                "Clipe gerado da cena %d reprovado (%s); caindo para o b-roll.",
+                scene.index, "; ".join(validation.errors),
+            )
+            return None
+        if validation.warnings:
+            logger.info(
+                "Clipe gerado da cena %d com ressalvas: %s",
+                scene.index, "; ".join(validation.warnings),
+            )
+        info = validation.metrics
+        dest_path = dest / (
+            f"scene-{scene.index:02d}-generated-{clip_path.stem}"
+            f"{clip_path.suffix.lower()}"
+        )
+        try:
+            import shutil
+
+            shutil.copyfile(clip_path, dest_path)
+        except OSError as exc:
+            logger.warning(
+                "Cópia do clipe gerado da cena %d falhou: %s; caindo para o b-roll.",
+                scene.index, exc,
+            )
+            return None
+        clip = Clip(
+            provider="generated",
+            clip_id=clip_path.stem,
+            page_url="",
+            author="Google Flow (Veo) — clipe gerado pelo usuário",
+            license="Gerado por IA no Google Flow; uso próprio",
+            file_url=str(clip_path),
+            width=int(info.get("width") or 0),
+            height=int(info.get("height") or 0),
+            duration=float(info.get("duration") or 0.0),
+        )
+        return ResolvedScene(
+            scene_index=scene.index,
+            clip=clip,
+            local_path=dest_path,
+            source="generated",
+        )
 
     def broll_dir(self, run_id: str) -> Path:
         run_dir = self.storage.get_run_dir(run_id)
@@ -161,20 +232,33 @@ class BrollService:
         plan: ScenePlan,
         run_id: str,
         dest_dir: Path | None = None,
+        generated_clips_dir: Path | str | None = None,
     ) -> list[ResolvedScene]:
-        """Para cada cena, busca o melhor clipe (sem repetir) e baixa localmente."""
+        """Para cada cena, busca o melhor clipe (sem repetir) e baixa localmente.
+
+        Ordem por cena: clipe pré-gerado no Flow (quando
+        ``generated_clips_dir`` é passado ou o serviço foi construído com
+        um) -> cascata de b-roll (Pexels/Pixabay/Wikimedia) -> geração por
+        IA com orçamento -> foto com movimento.
+        """
         dest = Path(dest_dir) if dest_dir else self.broll_dir(run_id)
         dest.mkdir(parents=True, exist_ok=True)
-        used_ids: set[str] = set()
-        generative_used = 0
-        resolved: list[ResolvedScene] = []
-        for scene in plan.scenes:
-            entry = self._resolve_scene(scene, dest, used_ids, generative_used)
-            if entry.source == "omni":
-                generative_used += 1
-            if entry.clip is not None:
-                used_ids.add(entry.clip.clip_id)
-            resolved.append(entry)
+        previous_dir = self.generated_clips_dir
+        if generated_clips_dir is not None:
+            self.generated_clips_dir = Path(generated_clips_dir)
+        try:
+            used_ids: set[str] = set()
+            generative_used = 0
+            resolved: list[ResolvedScene] = []
+            for scene in plan.scenes:
+                entry = self._resolve_scene(scene, dest, used_ids, generative_used)
+                if entry.source == "omni":
+                    generative_used += 1
+                if entry.clip is not None:
+                    used_ids.add(entry.clip.clip_id)
+                resolved.append(entry)
+        finally:
+            self.generated_clips_dir = previous_dir
         covered = sum(1 for r in resolved if r.resolved)
         logger.info(
             "B-roll resolvido: %d/%d cenas com clipe (run %s)",
@@ -185,6 +269,12 @@ class BrollService:
     def _resolve_scene(
         self, scene, dest: Path, used_ids: set[str], generative_used: int = 0
     ) -> ResolvedScene:
+        # Clipes pré-gerados no Flow (custo zero) primeiro: o usuário gerou
+        # a cena exata no Flow, então ela vence o b-roll — desde que passe
+        # na validação fail-closed (ver _resolve_generated_clip).
+        generated = self._resolve_generated_clip(scene, dest)
+        if generated is not None:
+            return generated
         for provider in self.providers:
             if not provider.available:
                 logger.debug("Provedor %s indisponível (sem chave); pulando.", provider.name)
@@ -311,12 +401,14 @@ class BrollService:
         voice_duration: float,
         word_timestamps: list[dict] | None,
         ass_path: Path | None = None,
+        generated_clips_dir: Path | str | None = None,
     ) -> dict | None:
         """Monta e valida o source.mp4 real de um run (V6).
 
         1. Plano de cenas a partir do rascunho do roteirista (ou automático)
            com os tempos reais da voz.
-        2. Cascata de b-roll por cena.
+        2. Cascata por cena: clipe pré-gerado no Flow (``generated_clips_dir``)
+           -> b-roll (Pexels/Pixabay/Wikimedia) -> geração por IA -> foto.
         3. Montagem 1080x1920 com cortes a cada 2–4 s.
         4. Validador (≥6 clipes distintos, ≥8 cortes, nenhum plano > 4 s,
            legenda na área segura).
@@ -340,7 +432,7 @@ class BrollService:
         metadata["scene_plan"] = plan.to_dict()
         script.metadata_json = metadata
 
-        resolved = self.resolve_plan(plan, run_id)
+        resolved = self.resolve_plan(plan, run_id, generated_clips_dir=generated_clips_dir)
         manifest = self.manifest(resolved)
         manifest["scene_plan"] = plan.to_dict()
         # V7: o manifesto (sem o plano aninhado) também fica no Script, para

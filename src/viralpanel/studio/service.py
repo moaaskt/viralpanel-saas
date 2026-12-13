@@ -71,6 +71,7 @@ class StudioService:
         niche: Niche | None = None,
         notifier: TelegramNotifier | None = None,
         broll_service: object | None = None,
+        generated_clips_dir=None,
     ):
         """``niche`` (B2) liga avatar e legenda do nicho à esteira: o avatar
         (tamanho, posição, borda) e a legenda (fonte, tamanho, cores,
@@ -113,6 +114,9 @@ class StudioService:
         # V6: serviço de b-roll (viralpanel.broll) que monta o source.mp4 real
         # a partir do plano de cenas. None = comportamento legado (sem cenas).
         self.broll_service = broll_service
+        # Clipes pré-gerados no Google Flow (custo zero): repassado ao
+        # build_source_video; None = sem clipes gerados.
+        self.generated_clips_dir = generated_clips_dir
         # Último manifesto/plan do b-roll produzido (V7): o pipeline grava
         # em run_metadata (mesmo padrão de voice.last_word_timestamps).
         self.last_broll_manifest: dict | None = None
@@ -258,6 +262,7 @@ class StudioService:
                         voice_duration,
                         word_timestamps,
                         ass_path=subtitles_path,
+                        generated_clips_dir=self.generated_clips_dir,
                     )
                 except Exception as exc:
                     logger.warning("B-roll falhou no run %s: %s", run_id, exc)
