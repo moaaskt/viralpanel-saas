@@ -448,6 +448,27 @@ Duas frentes, as duas grátis:
   gerado ("A energetic young male mascot...") tem erro de artigo
   ("A" em vez de "An") — corrigir no prompt ou na revisão do
   roteiro antes de gerar em massa.
+- **Correção dos 2 defeitos dos prompts (13/12/2026, mesma branch):**
+  (1) corretor geral de artigo `a`/`an` em inglês
+  (`fix_english_articles` em `scripting/flow_prompts.py`, aplicado na
+  validação do schema e na exportação — "A energetic" vira
+  "An energetic", e o inverso também); (2) a referência do personagem
+  NÃO vai mais embutida no prompt de cada cena — vai separada, em campo
+  próprio, para colar no Flow como segunda peça (o prompt do roteirista
+  proíbe repetir a referência dentro do `video_prompt_en`; a exportação
+  tira a referência do início quando o roteirista a repete lá, e a
+  recupera do prefixo comum dos prompts quando ele não a devolve
+  separada). Prompts corrigidos do mesmo teste "Me at the zoo" em
+  `documentacao/flow-prompts-me-at-the-zoo.md` (referência "An energetic
+  young male mascot..." separada, 10 prompts limpos, verificado). A
+  regeneração ao vivo do roteiro pelo LLM não foi possível nesta sessão
+  (egress da sessão bloqueia POST p/ Gemini/Groq — `policy_denied`,
+  `proactivity_read_only_preparation`); os prompts corrigidos foram
+  regenerados do `preview.json` da prévia 3718–3720 com o código
+  corrigido, mesmo roteiro/cenas — para um roteiro novo, rodar o E2E
+  numa sessão sem o bloqueio. Suíte após a correção: **673 passed,
+  2 skipped, 0 failed** (40:02 min, 13/12/2026; baseline 643 da
+  rodada 2 — +6 testes novos desta correção).
 - **Pendente:** chaves Pexels/Pixabay (só o Moacir cria);
   validação do Moacir da prévia (msgs 3718–3720) e decisão de
   merge. Ver ADR 0006 e `04-esteira.md` (rodada 3).

@@ -105,9 +105,10 @@ class Scene(BaseModel):
         default="",
         description=(
             "Prompt de vídeo da cena para o Google Flow/Veo (estilo UGC 2D "
-            "selfie, vertical 9:16); começa com a character_reference do "
-            "roteiro. Vazio no plano automático — o roteirista é quem "
-            "escreve; o fallback deriva um padrão do visual_query_en."
+            "selfie, vertical 9:16); NÃO inclui a character_reference do "
+            "roteiro — ela vai separada na exportação do Flow. Vazio no plano "
+            "automático — o roteirista é quem escreve; o fallback deriva um "
+            "padrão do visual_query_en."
         ),
     )
     movement: str = Field(default="slow_zoom_in", description="Movimento desejado da cena.")

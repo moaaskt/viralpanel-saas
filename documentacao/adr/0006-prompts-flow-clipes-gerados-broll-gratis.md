@@ -35,9 +35,17 @@ Duas frentes, as duas grátis, implementadas juntas:
      para o fallback de b-roll.
    - A exportação fica em `scripting/flow_prompts.py`
      (`compose_video_prompt`, `build_flow_prompts`,
-     `render_flow_prompts_text`): a referência do personagem é
-     prefixada uma só vez no início de cada prompt; prompt vazio
-     nunca acontece (deriva padrão do `visual_query_en`).
+     `render_flow_prompts_text`): cada prompt sai limpo (só a cena) e
+     a `character_reference` vai separada, em campo próprio, para
+     colar no Flow junto com o prompt como segunda peça; prompt vazio
+     nunca acontece (deriva padrão do `visual_query_en`). Correção
+     13/12/2026 (prévia "Me at the zoo", msgs 3718–3720): a referência
+     era prefixada em cada prompt e o roteirista escrevia "A energetic"
+     em vez de "An energetic" — hoje o prompt do roteirista proíbe
+     repetir a referência dentro do `video_prompt_en`, o corretor de
+     artigo `a`/`an` atua na validação do schema e na exportação, e a
+     referência é recuperada do prefixo comum dos prompts quando o
+     roteirista não a devolve separada.
    - O pipeline aceita uma pasta de clipes pré-gerados
      (`scene-00.mp4`, `scene-01.mp4`, ... — `generated_clips_dir`,
      `src/viralpanel/broll/generated.py`) e usa cada clipe como o

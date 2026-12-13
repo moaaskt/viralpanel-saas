@@ -53,12 +53,18 @@ página de nichos do front-end.
   roteirista devolve por cena um `video_prompt_en` concreto e
   filmável, estilo UGC 2D selfie (fotorealista, vertical 9:16,
   assunto + ação + câmera + cenário, sem texto na tela), e uma
-  `character_reference` curta repetida em todas as cenas do mesmo
-  vídeo (mesmo personagem/animal — consistência de personagem na
-  geração). O `visual_query_en` continua existindo para o fallback
-  de b-roll. A exportação fica em `scripting/flow_prompts.py`
-  (`build_flow_prompts`/`render_flow_prompts_text`): a referência do
-  personagem é prefixada uma só vez no início de cada prompt. Os
+  `character_reference` curta em campo separado, igual no vídeo
+  inteiro (mesmo personagem/animal — consistência de personagem na
+  geração). A referência NUNCA vai embutida no prompt da cena: a
+  exportação (`scripting/flow_prompts.py`:
+  `build_flow_prompts`/`render_flow_prompts_text`) devolve o prompt
+  limpo + a referência separada, para colar no Flow como duas peças
+  (correção de 13/12/2026 — antes a referência era prefixada em cada
+  prompt e o roteirista escrevia "A energetic" em vez de "An
+  energetic"; o corretor de artigo `a`/`an` atua na validação do
+  schema e na exportação, e a referência é recuperada do prefixo
+  comum dos prompts quando o roteirista não a devolve separada). O
+  `visual_query_en` continua existindo para o fallback de b-roll. Os
   prompts saem no `preview.json` do E2E e na mensagem da prévia do
   Telegram — o Moacir gera os clipes no Flow (Google AI Pro) e o
   pipeline monta o vídeo a partir deles (ver item 4, rodada 3).

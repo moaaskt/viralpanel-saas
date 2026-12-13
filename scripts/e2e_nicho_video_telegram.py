@@ -452,8 +452,8 @@ def main() -> int:
         return 1
 
     # Prompts de vídeo para o Flow (custo zero): um por cena, com a
-    # character_reference do roteiro. Vão para o preview.json e para a
-    # mensagem do Telegram junto com a prévia.
+    # character_reference do roteiro SEPARADA (nunca embutida no prompt).
+    # Vão para o preview.json e para a mensagem do Telegram junto com a prévia.
     from viralpanel.scripting.flow_prompts import (
         build_flow_prompts,
         render_flow_prompts_text,

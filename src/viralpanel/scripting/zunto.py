@@ -18,6 +18,11 @@ from pathlib import Path
 from viralpanel.config import get_settings
 from viralpanel.media.transcriber import TranscriptionResult
 from viralpanel.profiles.zunto_profile import ChannelProfile, ScriptValidationError
+from viralpanel.scripting.flow_prompts import (
+    extract_embedded_reference,
+    fix_english_articles,
+    strip_leading_reference,
+)
 from viralpanel.scripting.gemini import (
     FallbackScriptWriter,
     FactualClaim,
@@ -216,6 +221,31 @@ def _map_to_generated(
         except Exception as exc:  # cena malformada não derruba o roteiro
             logger.warning("Cena descartada do plano (inválida): %s (%s)", raw_scene, exc)
 
+    character_reference = fix_english_articles(
+        (data.get("character_reference") or "").strip()
+    ) or None
+    if character_reference is None and scene_drafts:
+        # O LLM às vezes não devolve character_reference no nível do
+        # roteiro e embute a descrição no início de cada video_prompt_en
+        # (prévia "Me at the zoo", 13/12/2026). Recupera a referência do
+        # prefixo comum e tira de cada prompt — ela vai separada.
+        extracted = extract_embedded_reference(
+            [s.video_prompt_en for s in scene_drafts]
+        )
+        if extracted:
+            character_reference = fix_english_articles(extracted)
+            for draft in scene_drafts:
+                draft.video_prompt_en = strip_leading_reference(
+                    draft.video_prompt_en, character_reference
+                )
+    elif character_reference is not None:
+        # Referência veio separada mas o LLM também a repetiu no início
+        # dos prompts: tira de lá, o prompt fica só com a cena.
+        for draft in scene_drafts:
+            draft.video_prompt_en = strip_leading_reference(
+                draft.video_prompt_en, character_reference
+            )
+
     return GeneratedScriptSchema(
         theme=data["topic"],
         hook=hook,
@@ -224,7 +254,7 @@ def _map_to_generated(
         cta=data.get("audience_question"),
         estimated_duration_seconds=estimated,
         factual_claims=claims,
-        character_reference=(data.get("character_reference") or None),
+        character_reference=character_reference,
         scenes=scene_drafts,
         profile_data=profile_data,
     )
