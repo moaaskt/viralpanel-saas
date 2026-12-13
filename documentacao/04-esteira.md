@@ -49,6 +49,19 @@ página de nichos do front-end.
   numa fonte confiável antes de gerar; terminar com uma pergunta ao
   público; 1 fato por vídeo (lista de 5 só de vez em quando, por
   decisão do Moacir/Coragem).
+- **Prompts de vídeo para o Flow (custo zero, 13/12/2026):** o
+  roteirista devolve por cena um `video_prompt_en` concreto e
+  filmável, estilo UGC 2D selfie (fotorealista, vertical 9:16,
+  assunto + ação + câmera + cenário, sem texto na tela), e uma
+  `character_reference` curta repetida em todas as cenas do mesmo
+  vídeo (mesmo personagem/animal — consistência de personagem na
+  geração). O `visual_query_en` continua existindo para o fallback
+  de b-roll. A exportação fica em `scripting/flow_prompts.py`
+  (`build_flow_prompts`/`render_flow_prompts_text`): a referência do
+  personagem é prefixada uma só vez no início de cada prompt. Os
+  prompts saem no `preview.json` do E2E e na mensagem da prévia do
+  Telegram — o Moacir gera os clipes no Flow (Google AI Pro) e o
+  pipeline monta o vídeo a partir deles (ver item 4, rodada 3).
 
 ## 3. Narração (voz)
 
@@ -180,6 +193,43 @@ página de nichos do front-end.
 > mas subestima). Falso positivo conhecido do score por título:
 > a borboleta "Question Mark" casa com "question mark neon" —
 > só entendimento de imagem resolveria.
+>
+> **Rodada 3 — custo zero (13/12/2026, branch
+> `feature/saas-flow-prompts-free-broll`, NÃO mergida — decisão
+> do Moacir de 12/12/2026: "quero gastar nada com isso"):**
+> o vídeo da msg 3717 melhorou (movimento real, padrão 12/12),
+> mas o Moacir rejeitou — as cenas do meio não fazem jus ao
+> roteiro (máquina steampunk, cachoeira, besouro, desenho Heffer
+> Wolfe) e o número do roteiro estava errado ("cinquenta horas"
+> em vez de 500+). Causa raiz: só o Wikimedia Commons tem b-roll
+> grátis sem chave, e ele não tem footage de Jawed Karim, do
+> zoológico de 2005 nem do YouTube. Duas frentes, as duas grátis:
+> (A) **prompts de vídeo para o Flow** — o roteirista devolve
+> `video_prompt_en` por cena + `character_reference` consistente
+> (ver item 2 acima); o Moacir gera os clipes no Flow com os
+> créditos do Google AI Pro (manual, no app web do Flow) e o
+> pipeline aceita uma pasta de clipes pré-gerados
+> (`scene-00.mp4`, `scene-01.mp4`, ... — `generated_clips_dir`,
+> `src/viralpanel/broll/generated.py`): o clipe é usado como o
+> visual da cena, com a mesma montagem (narração Edge-TTS,
+> legenda, avatar). O validador confere cada clipe — retrato,
+> duração mínima 1 s, movimento (diferença média entre quadros
+> ≥ 1,0) e sem texto embutido persistente (OCR nos quadros de
+> 25% e 75%; texto nos dois = reprova, num só = aviso) — e é
+> fail-closed: clipe ruim é descartado e a cena cai para o
+> b-roll ou para o avatar, nunca publica clipe ruim. (B) **b-roll
+> de vídeo grátis no Pexels e no Pixabay** — os provedores já
+> existiam e estão ligados na cascata (Pexels → Pixabay →
+> Wikimedia, `broll/providers/stock.py`); as chaves são grátis
+> (ver `07-tokens-apis-bloqueios.md`) e lidas de
+> `PEXELS_API_KEY`/`PIXABAY_API_KEY`. **Sem chaves, o código
+> funciona igual** — só o Wikimedia fica disponível e isso é
+> registrado no QA da prévia. O roteiro do teste ("Me at the
+> zoo") tem guarda de fato no E2E: a narração precisa conter
+> "500" (ou "quinhentas") e não pode conter "cinquenta horas" —
+> tentativa que viola é descartada e refeita, nunca remendada à
+> mão. O fluxo Flow completo: prompts → gerar no Flow → baixar
+> os clipes → pasta de entrada → pipeline monta. Ver ADR 0006.
 
 ## 5. Prévia e aprovação
 
@@ -187,6 +237,13 @@ página de nichos do front-end.
   para a pasta do Google Drive “Zunto — Vídeos para análise”, para
   o Coragem analisar e atualizar o documento-ponte.
 - **Nada publica sem a aprovação do Moacir para o vídeo exato.**
+- **QA antes do envio (13/12/2026):** o E2E aceita
+  `--no-telegram` — gera o vídeo e escreve `preview.json` (vídeo,
+  roteiro, prompts do Flow, manifesto de clipes, provedores de
+  b-roll) sem enviar nada; a prévia só vai ao Telegram depois de
+  assistir o vídeo e conferir os quadros, por
+  `scripts/send_e2e_preview.py --preview-json <path>` (texto +
+  vídeo + prompts do Flow). Ver `08-como-rodar-e-testar.md`.
 - **Aprovação por canal (E4, fase 4, 12/12/2026):** cada canal tem
   `approval_mode` (`manual` | `auto`), `auto_min_score` e
   `telegram_chat_id`. No modo automático, a aprovação é sozinha quando

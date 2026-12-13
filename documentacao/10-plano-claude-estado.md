@@ -393,6 +393,65 @@ pedir); validação do Moacir da prévia (msg 3717). Suíte final
 após todos os commits: **643 passed, 2 skipped, 0 failed**
 (21:43 min, 12/12/2026; baseline 616 passed — +27 testes novos).
 
+## Rodada 3 — custo zero: prompts pro Flow + b-roll grátis — 13/12/2026 (em andamento, branch `feature/saas-flow-prompts-free-broll`, NÃO mergida)
+
+**Decisão do Moacir (12/12/2026 ~23:59):** "quero gastar nada com
+isso". O vídeo da msg 3717 foi rejeitado por ele: as cenas do meio
+não fazem jus ao roteiro e o número do roteiro estava errado
+("cinquenta horas" em vez de 500+). Nada de API paga do Veo.
+Duas frentes, as duas grátis:
+
+- **(A) Prompts de vídeo pro Flow:** o roteirista devolve
+  `video_prompt_en` por cena (UGC 2D selfie, fotorealista,
+  vertical 9:16, sem texto na tela) + `character_reference`
+  consistente no vídeo inteiro (`scripting/flow_prompts.py`,
+  `scripting/gemini.py`, `broll/planner.py`). O Moacir gera os
+  clipes no Flow com os créditos do Google AI Pro; o pipeline
+  aceita a pasta de clipes (`scene-00.mp4`, ...,
+  `generated_clips_dir`) e monta o vídeo com a mesma montagem.
+  Validador fail-closed por clipe (`broll/generated.py`):
+  retrato, ≥ 1 s, movimento, sem texto embutido persistente —
+  clipe ruim cai para o b-roll ou para o avatar.
+- **(B) B-roll de vídeo grátis no Pexels e no Pixabay:** provedores
+  já existiam e estão ligados na cascata (Pexels → Pixabay →
+  Wikimedia). Chaves grátis, sem cartão — só o Moacir pode criar
+  (ver `07-tokens-apis-bloqueios.md`). **Sem chaves, o código
+  funciona igual** (só o Wikimedia fica disponível) e isso é
+  registrado no QA da prévia.
+- **Guarda de fato no E2E:** a narração do teste "Me at the zoo"
+  precisa conter "500" (ou "quinhentas") e não pode conter
+  "cinquenta horas" — tentativa que viola é descartada e refeita,
+  nunca remendada à mão.
+- **QA antes do envio:** o E2E ganhou `--no-telegram` (gera o
+  vídeo + `preview.json` sem enviar) e `scripts/send_e2e_preview.py`
+  envia a prévia (texto + vídeo + prompts do Flow) só depois da
+  conferência dos quadros.
+- **Testes novos:** `tests/test_video_prompts.py` e
+  `tests/test_generated_clips.py` (21 testes).
+- **Prévia enviada (13/12/2026 ~00:40, Telegram msgs 3718–3720):**
+  vídeo "Me at the zoo" regenerado (35,33 s, 1080x1920, 10 cenas,
+  `awaiting_approval`, 0 publicações). A 1ª tentativa falhou
+  fechado (Gemini 429 com cota esgotada + Groq sem metadata); a
+  2ª passou pelo Groq — a tentativa 3 do roteiro foi REJEITADA
+  pela guarda de fato (faltava "500") e refeita. Narração com
+  "quinhentas horas por minuto" (500+), verificado (YouTube
+  Official Blog). Movimento real em todas as cenas (9,9–78,1);
+  legenda/avatar no padrão 12/12. B-roll SÓ Wikimedia (sem chaves
+  Pexels/Pixabay): gancho com logo aleatório (Mario Mazza), cena 3
+  com escultura de elefante, cena 8 com altar de museu, cenas 4 e 7
+  sem resolução (clipe reutilizado) — registrado na mensagem da
+  prévia. Os 10 prompts do Flow foram junto (msgs 3719) para ele
+  gerar os clipes no Flow. Ressalva: o LLM não devolveu
+  `character_reference` no nível do roteiro (None no preview.json)
+  — a referência está embutida no início de cada `video_prompt_en`
+  e o `compose_video_prompt` não duplica; e o `character_reference`
+  gerado ("A energetic young male mascot...") tem erro de artigo
+  ("A" em vez de "An") — corrigir no prompt ou na revisão do
+  roteiro antes de gerar em massa.
+- **Pendente:** chaves Pexels/Pixabay (só o Moacir cria);
+  validação do Moacir da prévia (msgs 3718–3720) e decisão de
+  merge. Ver ADR 0006 e `04-esteira.md` (rodada 3).
+
 ### D1–D8 — Documentação (fase 6)
 
 As divergências foram corrigidas **nesta pasta**, nesta

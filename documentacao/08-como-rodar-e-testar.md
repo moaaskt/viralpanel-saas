@@ -101,6 +101,11 @@ e clicar em disparar a esteira.
 ```bash
 # um vídeo E2E do nicho (ex.: memes), com prévia no Telegram do Moacir
 python scripts/e2e_nicho_video_telegram.py --niche memes
+
+# QA antes do envio (recomendado): gera sem enviar e grava preview.json
+python scripts/e2e_nicho_video_telegram.py --niche memes --no-telegram
+# ... assistir o vídeo, conferir os quadros (ver abaixo) ...
+python scripts/send_e2e_preview.py --preview-json <caminho/preview.json>
 ```
 
 O script monta o vídeo pela esteira real (roteiro, voz, b-roll,
@@ -110,6 +115,27 @@ padrão 12/12, coerência do visual com a narração em cada cena,
 sem legenda dupla, movimento visível em cada plano. Se o validador
 reprovar (cena incoerente ou parada), a run cai no `full_avatar`
 com alerta no Telegram — não é prévia válida.
+
+**Clipes gerados no Flow (custo zero, 13/12/2026):** o roteirista
+devolve por cena um `video_prompt_en` (estilo UGC 2D selfie,
+vertical 9:16, sem texto na tela) + `character_reference`
+consistente — os prompts saem no `preview.json`
+(`flow_prompts`/`flow_prompts_text`) e na mensagem da prévia.
+Para montar o vídeo com os clipes gerados pelo Moacir no Flow
+(Google AI Pro), baixar os clipes como `scene-00.mp4`,
+`scene-01.mp4`, ... numa pasta e passar
+`--generated-clips-dir <pasta>` ao E2E (ou
+`generated_clips_dir` no `.env`/settings). Cada clipe é validado
+(retrato, ≥ 1 s, movimento, sem texto embutido persistente);
+clipe reprovado cai para o b-roll ou para o avatar naquela cena.
+
+**B-roll grátis (Pexels/Pixabay):** com `PEXELS_API_KEY` e/ou
+`PIXABAY_API_KEY` no `.env`, a cascata busca vídeo neles antes do
+Wikimedia (ver `07-tokens-apis-bloqueios.md` para criar as chaves
+grátis). Sem as chaves, o b-roll vem só do Wikimedia — isso fica
+registrado no `preview.json` (`broll_providers`) e no QA da
+prévia. O E2E imprime os provedores disponíveis vs configurados
+no início da run.
 
 **QA antes do envio (recomendado):** gerar com pausa antes do
 Telegram — o driver `/tmp/e2e_memes_qa.py` (não versionado; replica
@@ -156,7 +182,8 @@ TMPDIR=/home/hatch/workspace/tmp-pytest python -m pytest \
   tests/test_broll_v6_montage.py tests/test_broll_v3_stock.py \
   tests/test_broll_wikimedia.py tests/test_branding.py \
   tests/test_studio_subtitles.py tests/test_studio_avatar.py \
-  tests/test_studio_renderer.py tests/test_e2e_inspection.py -q
+  tests/test_studio_renderer.py tests/test_e2e_inspection.py \
+  tests/test_video_prompts.py tests/test_generated_clips.py -q
 ```
 
 ⚠️ O `MockAvatarAnimator` gera o vídeo do avatar em 166x166

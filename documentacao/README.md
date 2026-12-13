@@ -35,6 +35,15 @@ só documentação.
 - ⏳ **Decisões do dono do produto pendentes:** X1 (fonte de
   conteúdo — garimpagem de vídeos de terceiros) e o orçamento por
   vídeo do V4 (hoje padrão zero, nenhuma chamada paga acontece).
+- 🔄 **Rodada 3 — custo zero (13/12/2026, branch
+  `feature/saas-flow-prompts-free-broll`, NÃO mergida):** decisão
+  do Moacir — nada de API paga do Veo. O roteirista devolve
+  `video_prompt_en` por cena + `character_reference` para gerar
+  os clipes no Flow (Google AI Pro); o pipeline aceita a pasta de
+  clipes pré-gerados com validação fail-closed; e o b-roll de vídeo
+  grátis no Pexels/Pixabay (chaves grátis, sem elas cai para o
+  Wikimedia). Ver ADR 0006, `04-esteira.md` e
+  `10-plano-claude-estado.md` (rodada 3).
 
 Detalhe item a item em `10-plano-claude-estado.md`.
 
