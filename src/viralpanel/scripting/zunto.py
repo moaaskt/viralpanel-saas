@@ -55,6 +55,7 @@ ZUNTO_RESPONSE_SCHEMA = {
         "loop_line": {"type": "STRING"},
         "audience_question": {"type": "STRING"},
         "full_narration": {"type": "STRING"},
+        "character_reference": {"type": "STRING"},
         # V2 — plano de cenas: um item por trecho da narração (gancho, fato,
         # fechamento). Os tempos são calculados depois, com a voz real; aqui
         # o roteirista só descreve o que mostrar em cada cena.
@@ -66,6 +67,7 @@ ZUNTO_RESPONSE_SCHEMA = {
                     "narration": {"type": "STRING"},
                     "visual_query_en": {"type": "STRING"},
                     "visual_prompt": {"type": "STRING"},
+                    "video_prompt_en": {"type": "STRING"},
                     "kind": {"type": "STRING"},
                     "movement": {"type": "STRING"},
                 },
@@ -222,6 +224,7 @@ def _map_to_generated(
         cta=data.get("audience_question"),
         estimated_duration_seconds=estimated,
         factual_claims=claims,
+        character_reference=(data.get("character_reference") or None),
         scenes=scene_drafts,
         profile_data=profile_data,
     )

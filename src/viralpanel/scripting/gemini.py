@@ -103,6 +103,15 @@ class SceneDraft(BaseModel):
     narration: str = Field(description="Trecho da narração falado nesta cena")
     visual_query_en: str = Field(description="Busca em inglês, 2–4 palavras")
     visual_prompt: str = Field(description="Descrição para geração por IA")
+    video_prompt_en: str = Field(
+        default="",
+        description=(
+            "Prompt de vídeo da cena para o Google Flow/Veo (estilo UGC 2D "
+            "selfie, fotorealista, vertical 9:16); começa com a "
+            "character_reference do roteiro. Vazio quando o roteirista não "
+            "devolveu — o planejador deriva um padrão do visual_query_en."
+        ),
+    )
     kind: str = Field(default="fato", description="gancho | fato | fechamento")
     movement: str = Field(default="slow_zoom_in", description="Movimento desejado da cena")
 
@@ -115,6 +124,14 @@ class GeneratedScriptSchema(BaseModel):
     cta: str | None = Field(default=None, description="Chamada para ação opcional")
     estimated_duration_seconds: float = Field(ge=10, le=75)
     factual_claims: list[FactualClaim] = Field(default_factory=list)
+    character_reference: str | None = Field(
+        default=None,
+        description=(
+            "Descrição curta e fixa do personagem/animal do vídeo (inglês), "
+            "repetida verbatim no início de cada video_prompt_en das cenas — "
+            "é o que mantém o mesmo personagem nas cenas geradas no Flow."
+        ),
+    )
     scenes: list[SceneDraft] = Field(
         default_factory=list,
         description="Plano de cenas do roteirista (V2); tempos calculados depois, com a voz real.",
