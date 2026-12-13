@@ -588,8 +588,10 @@ def test_generate_subtitles_with_word_timestamps_produces_karaoke_events(tmp_pat
     yellow = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)
     white = hex_to_ass_color(ZuntoPalette.PURE_WHITE)
     for line in dialogues:
-        assert line.count(f"\\c{white}") == 1
-        assert line.count(f"\\c{yellow}") == 1
+        # Padrão 12/12: texto todo na cor do nicho — a palavra ativa abre
+        # com amarelo e fecha com amarelo (base); zero branco.
+        assert line.count(f"\\c{white}") == 0
+        assert line.count(f"\\c{yellow}") == 2
         assert r"\k" not in line and r"\kf" not in line
 
 
@@ -718,9 +720,9 @@ def test_subtitle_service_wiring_and_sidecar_validation(tmp_path: Path):
 
 
 def test_ass_header_contains_expected_margins():
-    """Valida que build_ass_header emite Alignment=1, MarginL=40, MarginR=440, MarginV=350."""
+    """Valida que build_ass_header emite Alignment=3, MarginL=40, MarginR=360, MarginV=260."""
     header = build_ass_header()
-    assert ",1,40,440,350,1" in header
+    assert ",3,40,360,260,1" in header
 
 
 def test_subtitle_job_config_custom_margins(tmp_path: Path):
@@ -736,7 +738,8 @@ def test_subtitle_job_config_custom_margins(tmp_path: Path):
     )
     generate_subtitles(config)
     content = out.read_text(encoding="utf-8")
-    assert ",1,96,440,435,1" in content
+    # Alignment=3 + margens customizadas (96, 440, 435).
+    assert ",3,96,440,435,1" in content
 
 
 def test_build_ass_header_derives_font_name_from_resolved_font(tmp_path: Path):
@@ -855,10 +858,10 @@ def test_shark_script_reflow_enforces_max_two_lines_at_default_font_size(tmp_pat
         text_part = line.split(",", 9)[9]
         assert text_part.count("\\N") <= 1, f"Mais de 2 linhas em evento ASS: {text_part}"
         assert "\\fs" not in text_part, f"Reflow deveria resolver sem reduzir fonte no roteiro do tubarão: {text_part}"
-        assert text_part.count(f"\\c{white}") == 1
-        assert text_part.count(f"\\c{yellow}") == 1
+        assert text_part.count(f"\\c{white}") == 0
+        assert text_part.count(f"\\c{yellow}") == 2
         assert "\\k" not in text_part and "\\kf" not in text_part
-        m = re.search(rf"\{{\\c{re.escape(yellow)}\}}([^\{{\}}]+)\{{\\c{re.escape(white)}\}}", text_part)
+        m = re.search(rf"\{{\\c{re.escape(yellow)}\}}([^\{{\}}]+)\{{\\c{re.escape(yellow)}\}}", text_part)
         assert m is not None
         highlighted_sequence.append(m.group(1))
 

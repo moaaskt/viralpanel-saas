@@ -35,12 +35,15 @@ ZOOM_RATE_PER_FRAME = 0.004
 ZOOM_MAX = 1.35
 PAN_ZOOM = 1.3
 
-# Janela de crop do movimento em clipe de vídeo (escala 1,3x do quadro):
-# zoom varia a janela entre 1404x2496 e 1080x1920; pan usa janela fixa 1,2x.
+# Movimento em clipe de vídeo: o quadro é escalado para 1,3x (1404x2496)
+# e o zoompan anima o enquadramento (zoom 1,0 -> 1,3; pan com zoom fixo
+# 1,3). NÃO usar crop com w/h animado por ``n``: o crop avalia w/h só na
+# inicialização (ffmpeg 8.1) e o zoom virava no-op silencioso — o vídeo
+# de teste do memes continuava parado mesmo com o filtro aplicado.
+# Só x/y do crop animam por frame; o zoom precisa do zoompan.
 VIDEO_SCALE_W = 1404
 VIDEO_SCALE_H = 2496
-VIDEO_PAN_W = 1296
-VIDEO_PAN_H = 2304
+VIDEO_ZOOM_END = 1.3  # zoom final do zoom-in / fixo do pan (teto 1,35)
 
 
 def _zoompan_filter(movement: str, duration: float, fps: int = FPS) -> str:
@@ -69,37 +72,39 @@ def _zoompan_filter(movement: str, duration: float, fps: int = FPS) -> str:
 
 
 def video_motion_filter(movement: str, duration: float, fps: int = FPS) -> str:
-    """Filtro de movimento para clipes de vídeo (crop animado + scale).
+    """Filtro de movimento para clipes de vídeo (zoompan, d=1).
 
-    O clipe já vem escalado para 1404x2496 (1,3x); o crop animado usa o
-    número do frame (``n``) para variar a janela, e o ``scale`` final
-    normaliza para 1080x1920. Garante movimento mesmo quando o clipe-fonte
-    é estático — sem isso, um vídeo parado vira um slide no meio do vídeo.
+    O clipe já vem escalado para 1404x2496 (1,3x); o zoompan anima o
+    enquadramento quadro a quadro e normaliza para 1080x1920. ``d=1``
+    (um quadro de saída por quadro de entrada) porque a entrada é
+    vídeo, não foto — o ``d`` do zoompan de foto cobre a cena inteira
+    a partir de um só quadro. O zoom varia com ``on`` (nº do quadro
+    de saída), não com ``n`` do crop: o crop não reavalia w/h por
+    frame e o zoom por crop era no-op silencioso. Garante movimento
+    mesmo quando o clipe-fonte é estático — sem isso, um vídeo parado
+    vira um slide no meio do vídeo.
     """
     total_frames = max(1, int(math.ceil(duration * fps)))
+    zoom_end = VIDEO_ZOOM_END
     if movement == "slow_zoom_out":
-        w = f"1080+324*n/{total_frames}"
-        h = f"1920+576*n/{total_frames}"
-        x = "(iw-ow)/2"
-        y = "(ih-oh)/2"
+        zoom = f"{zoom_end}-0.3*on/{total_frames}"
+        x = "iw/2-(iw/zoom/2)"
+        y = "ih/2-(ih/zoom/2)"
     elif movement == "slow_pan_left":
-        w = f"{VIDEO_PAN_W}"
-        h = f"{VIDEO_PAN_H}"
-        x = f"(iw-ow)*(1-n/{total_frames})"
-        y = "(ih-oh)/2"
+        zoom = f"{zoom_end}"
+        x = f"(iw-iw/zoom)*(1-on/{total_frames})"
+        y = "ih/2-(ih/zoom/2)"
     elif movement == "slow_pan_right":
-        w = f"{VIDEO_PAN_W}"
-        h = f"{VIDEO_PAN_H}"
-        x = f"(iw-ow)*n/{total_frames}"
-        y = "(ih-oh)/2"
+        zoom = f"{zoom_end}"
+        x = f"(iw-iw/zoom)*on/{total_frames}"
+        y = "ih/2-(ih/zoom/2)"
     else:  # slow_zoom_in (padrão)
-        w = f"1404-324*n/{total_frames}"
-        h = f"2496-576*n/{total_frames}"
-        x = "(iw-ow)/2"
-        y = "(ih-oh)/2"
+        zoom = f"1+0.3*on/{total_frames}"
+        x = "iw/2-(iw/zoom/2)"
+        y = "ih/2-(ih/zoom/2)"
     return (
-        f"crop=w='{w}':h='{h}':x='{x}':y='{y}',"
-        f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}"
+        f"zoompan=z='{zoom}':x='{x}':y='{y}':d=1:"
+        f"s={TARGET_WIDTH}x{TARGET_HEIGHT}:fps={fps}"
     )
 
 

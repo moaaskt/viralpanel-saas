@@ -42,12 +42,15 @@ animais” e “fatos incríveis sobre cães e gatos”, finanças busca
   pela garimpagem (`DiscoveryService(niche=...)`) e pelo roteiro.
 - **Tom da voz:** `tom_da_voz` — vai para o roteiro/persona
   (`persona_for_niche()` no Gemini) e para a narração.
-- **Cor da legenda:** `cor_da_legenda` — cor de destaque da legenda
-  (palavra-chave), aplicada no cabeçalho ASS e na palavra de destaque
+- **Cor da legenda:** `cor_da_legenda` — cor do texto da legenda
+  inteiro (desde 12/12/2026 o texto é todo na cor do nicho, não só
+  a palavra-chave — o karaokê continua existindo como timing, mas
+  não muda mais a cor), aplicada no cabeçalho ASS
   (`SubtitleJobConfig.highlight_color`).
 - **Avatar (amostra no nicho animais):** imagem (null = usa a do
-  Zunto), tamanho 262, posição inferior-direita, borda na cor do
-  nicho (`#FB923C`), largura 6. Implementado em `niches.py`
+  Zunto), tamanho 165, posição inferior-direita (x=775, y=1620,
+  tipo marca d'água), borda na cor do nicho (`#FB923C`), largura 6.
+  Implementado em `niches.py`
   (`NicheAvatar`, `to_avatar_kwargs()`). ⚠️ **Correção (D5):** na
   branch principal `feature/nichos-saas`, só existiam as classes e
   a validação — a esteira só repassava `highlight_color`. A
@@ -56,18 +59,24 @@ animais” e “fatos incríveis sobre cães e gatos”, finanças busca
   `AvatarConfig`/`SubtitleJobConfig`), mergida em
   `feature/nichos-saas` em 12/12/2026.
 - **Legenda (amostra no nicho animais):** fonte Montserrat, tamanho
-  44, texto branco `#FFFFFF`, fundo preto `#000000`, posição
-  inferior-esquerda. Implementado em `niches.py` (`NicheLegenda`,
+  58, texto na cor do nicho (`#FB923C`), borda preta 8px, SEM caixa/
+  fundo, posição inferior-esquerda, base y=1660. Implementado em
+  `niches.py` (`NicheLegenda`,
   `ass_margins()`). Mesma ressalva da D5 acima: ligado à esteira
   só na branch da Fase 1.
 
 ## Fallback
 
-Tudo o que o nicho não define usa o padrão v8 do Zunto:
-avatar 262px embaixo à direita, borda 6px `#FFD400`; legenda
-Montserrat Bold 44px, texto branco, fundo preto, embaixo à esquerda,
-base y=1570, no máximo 2 linhas por cartão. O nicho `curiosidades`
-reproduz exatamente esse padrão.
+Tudo o que o nicho não define usa o padrão do Zunto (12/12/2026,
+substitui o v8): avatar 165px embaixo à direita (x=775, y=1620),
+borda 6px `#FFD400`; legenda Montserrat Bold 58px, texto amarelo
+`#FFD400` com borda preta 8px e sem caixa, embaixo à esquerda,
+base y=1660, no máximo 2 linhas por cartão. O nicho `curiosidades`
+reproduz exatamente esse padrão. O padrão v8 antigo (avatar 262px,
+legenda 44px, texto branco, caixa preta, base y=1570) foi aposentado
+em 12/12/2026 — o código (`branding.py`, `subtitles.py`,
+`niches.py`) e os testes foram atualizados juntos (branch
+`fix/saas-test-video-motion-coherence`).
 
 ## Vídeo de amostra
 

@@ -285,6 +285,12 @@ class MockAvatarAnimator(BaseAvatarAnimator):
         duration = max(probe_duration(audio_path), 1.5)
 
         if shutil.which("ffmpeg") and audio_path.exists():
+            # libx264 + yuv420p exige dimensões pares; o avatar padrão
+            # (165px, 12/12) é ímpar. Arredonda para cima (166x166) — o
+            # renderer escala de volta para 165 no overlay, então a
+            # geometria final não muda.
+            width = self.width + (self.width % 2)
+            height = self.height + (self.height % 2)
             subprocess.run(
                 [
                     "ffmpeg",
@@ -292,7 +298,7 @@ class MockAvatarAnimator(BaseAvatarAnimator):
                     "-f",
                     "lavfi",
                     "-i",
-                    f"color=c=#1e293b:s={self.width}x{self.height}:r=24:d={duration}",
+                    f"color=c=#1e293b:s={width}x{height}:r=24:d={duration}",
                     "-i",
                     str(audio_path),
                     "-shortest",

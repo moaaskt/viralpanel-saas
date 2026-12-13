@@ -46,15 +46,16 @@ class MontageError(RuntimeError):
 def _segment_filter(movement: str = "slow_zoom_in", duration: float = 0.0) -> str:
     """Enquadramento 1080x1920 do clipe de vídeo, COM movimento.
 
-    O clipe é escalado para 1,3x (1404x2496) e o crop animado de
-    ``video_motion_filter`` varia a janela ao longo da cena — um clipe
-    estático não vira um slide no meio do vídeo.
+    O clipe é escalado para 1,3x (1404x2496) e o zoompan de
+    ``video_motion_filter`` anima o enquadramento ao longo da cena —
+    um clipe estático não vira um slide no meio do vídeo. O zoompan
+    já sai em 1080x1920@24fps, então não há ``fps=`` depois dele.
     """
     return (
         "scale=1404:2496:force_original_aspect_ratio=increase,"
         "crop=1404:2496,"
         f"{video_motion_filter(movement, duration, TARGET_FPS)},"
-        f"fps={TARGET_FPS},setsar=1,format=yuv420p"
+        "setsar=1,format=yuv420p"
     )
 
 

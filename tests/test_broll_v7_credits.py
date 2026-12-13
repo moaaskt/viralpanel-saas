@@ -89,9 +89,12 @@ def test_with_broll_credits_without_manifest_returns_metadata_unchanged():
 
 
 def _make_real_clip(tmp_path):
+    # Textura animada (testsrc), não cor sólida: o validador de movimento
+    # mede a diferença entre o início e o fim de cada cena, e um zoom
+    # sobre cor sólida continua sólido (diferença ~0).
     path = tmp_path / "real.mp4"
     subprocess.run(
-        ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=teal:s=720x1280:r=24:d=8",
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=24:duration=8",
          "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)],
         check=True, capture_output=True, timeout=60,
     )

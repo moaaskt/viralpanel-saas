@@ -82,9 +82,11 @@ def test_validate_avatar_asset_format(tmp_path: Path):
     assert res_valid.metrics["width"] == SafeZones9x16.AVATAR_SIZE
     assert res_valid.metrics["height"] == SafeZones9x16.AVATAR_SIZE
 
-    # 2. Avatar inválido sem canal alfa (h264 / yuv420p)
+    # 2. Avatar inválido sem canal alfa (h264 / yuv420p). 166x166 porque
+    # libx264 + yuv420p exige dimensões pares (165, o tamanho padrão,
+    # não codifica) — o que importa aqui é a ausência de alfa, não o tamanho.
     invalid_avatar = tmp_path / "avatar_opaque.mp4"
-    av_size = SafeZones9x16.AVATAR_SIZE
+    av_size = SafeZones9x16.AVATAR_SIZE + 1
     subprocess.run(
         [
             "ffmpeg",

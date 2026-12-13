@@ -344,15 +344,26 @@ def fit_chunk_to_two_lines(
     measurer: FontWidthMeasurer,
     base_font_size: int = ZuntoTypography.SUBTITLE_FONT_SIZE,
     min_font_size: int = ZuntoTypography.SUBTITLE_MIN_FONT_SIZE,
-    usable_width_px: float = 600.0,
+    usable_width_px: float | None = None,
     max_lines: int = ZuntoTypography.SUBTITLE_MAX_LINES,
 ) -> tuple[tuple[int, ...] | None, int]:
-    """Garante enquadramento em no máximo ``max_lines`` linhas (padrão v8 da
-    abelha: 2): prioriza fonte padrão e usa redução controlada apenas em fallback.
+    """Garante enquadramento em no máximo ``max_lines`` linhas (padrão do
+    Zunto, 12/12: 2): prioriza fonte padrão e usa redução controlada apenas
+    em fallback.
+
+    Sem ``usable_width_px``, usa a largura útil do padrão atual
+    (1080 - MarginL 40 - MarginR 360 = 680px). O default antigo (600px,
+    v8) fazia o cartão 4 do gato v7 cair para 50px sem necessidade.
 
     Retorna (quebras, fonte): ``quebras`` é None quando cabe em 1 linha, ou a
     tupla de índices de quebra. O nome histórico é mantido por compatibilidade.
     """
+    if usable_width_px is None:
+        usable_width_px = float(
+            SafeZones9x16.WIDTH
+            - SafeZones9x16.SUBTITLE_MARGIN_LEFT
+            - SafeZones9x16.SUBTITLE_MARGIN_RIGHT
+        )
     if not words:
         return None, base_font_size
 
@@ -738,7 +749,7 @@ def build_ass_header(config: SubtitleJobConfig | None = None) -> str:
     margin_l = config.margin_l if config else SafeZones9x16.SUBTITLE_MARGIN_LEFT
     margin_r = config.margin_r if config else SafeZones9x16.SUBTITLE_MARGIN_RIGHT
     margin_v = config.margin_v if config else SafeZones9x16.SUBTITLE_MARGIN_V
-    box_padding = config.box_padding if config else 16
+    box_padding = config.box_padding if config else 8  # borda preta 8 (12/12)
     font_size = config.font_size if config else ZuntoTypography.SUBTITLE_FONT_SIZE
 
     resolved = (

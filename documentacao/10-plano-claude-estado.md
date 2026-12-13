@@ -227,7 +227,10 @@ Um vídeo animado por nicho, via `scripts/e2e_nicho_video_telegram.py`
 (roteiro Gemini/Groq → Edge-TTS → b-roll Wikimedia → FFmpeg →
 prévia supervisionada no Telegram, `awaiting_approval`, **0
 publicações**). Todos em 1080x1920, layout reaction (animado, cortes
-2–4s), padrão v8 de legenda/avatar. Mensagens no Telegram do Moacir
+2–4s), padrão v8 de legenda/avatar — **o v8 foi substituído pelo
+padrão 12/12 na noite de 12/12 (ver seção "Correção do vídeo de
+teste" abaixo); o vídeo de memes (3666) foi rejeitado pelo Moacir
+e será refeito.** Mensagens no Telegram do Moacir
 (bot moa_hermes_agent_bot):
 
 | Nicho | Fato | Duração | Cenas | Telegram msg |
@@ -277,6 +280,74 @@ estação de metrô no vídeo de memes; página de diário manuscrito no
 de animais). Layout, voz, fato e animação estão certos; a relevância
 das imagens melhora com chave de banco comercial. O Moacir valida
 os vídeos em 13/12/2026.
+
+## Correção do vídeo de teste — 12/12/2026 (noite) 🔄 em andamento
+
+O Moacir rejeitou o vídeo de teste do memes (msg 3666) na noite de
+12/12: sequência de imagens estáticas sem animação, visuais sem
+relação com a narração (computador de museu, abelha, estação de
+metrô de Berlim, lago por satélite, balança de cozinha — só os
+elefantes tinham relação) e legenda no padrão v8 antigo (caixa
+preta, texto branco, palavra-chave rosa, avatar 262px). Ele pediu
+para pausar os vídeos Zunto e focar no painel do SaaS.
+
+Branch de trabalho: `fix/saas-test-video-motion-coherence`
+(a partir de `feature/nichos-saas`, **sem merge** na branch padrão
+até ele pedir). Commits: `2380ca7` (movimento + coerência),
+`2e3e3bb` (legenda/avatar no padrão 12/12), `e9ff860` (testes no
+novo padrão + regressão do vídeo de teste).
+
+**Diagnóstico (confirmado nos quadros do vídeo e nos artefatos da
+run):**
+- *Estático:* a montagem forçava `slow_zoom_in` em todas as cenas
+  e o zoom era 0,15%/frame (~10% em 3 s), imperceptível; clipes de
+  vídeo não ganhavam movimento nenhum; o `clip_has_motion` só
+  existia nos testes, nunca no validador de produção.
+- *Incoerente:* o `pick_best_clip` escolhia por folga de duração e
+  altura, descartando o ranking de relevância do provedor; a busca
+  relaxava até 1 palavra genérica; não havia limiar mínimo de
+  relevância.
+- *Legenda/avatar v8:* o padrão 12/12 (gato v7, feito à mão) nunca
+  tinha sido portado para o código do sistema.
+
+**O que mudou:**
+- *Movimento:* o movimento planejado da cena chega ao segmento;
+  zoom 0,4%/frame (cap 1,35x, ~25–30% por cena de 3 s), pan com
+  janela animada; clipes de vídeo ganham o mesmo filtro
+  (`video_motion_filter`). Duração do segmento controlada por
+  `-frames:v` (o `-t` cortava o último frame e o vídeo saía
+  39,83 s em vez de 40 s). **Achado dos testes de regressão:** o
+  filtro de zoom por `crop` com w/h animado por `n` era no-op
+  silencioso no ffmpeg 8.1 — o crop só reavalia x/y por frame,
+  w/h são fixos na inicialização — então o zoom não animava nada
+  (diferença medida 0,01 num clipe estático, mesmo com zoom
+  "dramático"). O zoom foi refeito com `zoompan` (d=1, `z` por
+  `on`); o pan por crop com x animado funcionava (dif. 69) e
+  também migrou para o zoompan para unificar. Verificado ao vivo:
+  clipe estático texturizado ganha movimento nos 4 movimentos
+  (zoom in/out, pan esq/dir).
+- *Coerência:* pick ordena por relevância do título x query
+  primeiro (só para provedores cujo id é o título — Wikimedia);
+  busca nunca relaxa abaixo de 2 palavras; cena sem candidato
+  coerente quebra para o próximo provedor; validador reprova cena
+  incoerente (score 0) e cena parada (dif. média < 1,0) — falhar
+  fechado, com fallback `full_avatar` + alerta no Telegram.
+- *Padrão 12/12 no código:* legenda 58px amarela com borda preta 8
+  e sem caixa, base y=1660; avatar 165px em (775, 1620); a cor muda
+  por nicho, o layout é o mesmo para todos. Dois bugs reais
+  achados pelos testes: o fallback sem config do `build_ass_header`
+  ainda usava Outline 16, e o default de largura útil do
+  `fit_chunk_to_two_lines` ainda era 600px (v8) em vez de 680px —
+  o cartão 4 do gato v7 caía para 50px sem necessidade.
+- *Detalhe de encode:* o avatar padrão (165px, ímpar) não codifica
+  em libx264 + yuv420p (erro 187) — o `MockAvatarAnimator` gera o
+  vídeo em 166x166 e o renderer escala de volta para 165 no
+  overlay; o avatar real (`png`/`rgba`) aceita 165 ímpar.
+
+**Pendente:** regerar o vídeo de teste do memes com a correção e
+enviar a prévia no Telegram do Moacir para validação (conferir os
+quadros antes); push da branch; o número de testes da suíte muda
+com os novos testes (atualizar aqui após a rodada final).
 
 ### D1–D8 — Documentação (fase 6)
 

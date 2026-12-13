@@ -96,6 +96,44 @@ pytest tests/test_niches.py tests/test_niches_api.py -q
 Pelo front-end: abrir a página **Nichos**, escolher o card do nicho
 e clicar em disparar a esteira.
 
+## Gerar um vídeo de teste e mandar a prévia no Telegram
+
+```bash
+# um vídeo E2E do nicho (ex.: memes), com prévia no Telegram do Moacir
+python scripts/e2e_nicho_video_telegram.py --niche memes
+```
+
+O script monta o vídeo pela esteira real (roteiro, voz, b-roll,
+renderização, validador) e envia a prévia no Telegram. **Conferir
+os quadros antes de considerar pronto:** legenda e avatar no
+padrão 12/12, coerência do visual com a narração em cada cena,
+sem legenda dupla, movimento visível em cada plano. Se o validador
+reprovar (cena incoerente ou parada), a run cai no `full_avatar`
+com alerta no Telegram — não é prévia válida.
+
+## Rodar os testes
+
+```bash
+# /tmp da VM é tmpfs pequeno: usar TMPDIR do workspace
+TMPDIR=/home/hatch/workspace/tmp-pytest python -m pytest tests/ -q
+```
+
+Testes do b-roll e do padrão de legenda/avatar:
+
+```bash
+TMPDIR=/home/hatch/workspace/tmp-pytest python -m pytest \
+  tests/test_broll_v6_montage.py tests/test_broll_v3_stock.py \
+  tests/test_broll_wikimedia.py tests/test_branding.py \
+  tests/test_studio_subtitles.py tests/test_studio_avatar.py \
+  tests/test_studio_renderer.py tests/test_e2e_inspection.py -q
+```
+
+⚠️ O `MockAvatarAnimator` gera o vídeo do avatar em 166x166
+(dimensão par exigida pelo libx264 + yuv420p) — o renderer escala
+de volta para 165 no overlay. O avatar real (`png`/`rgba`) aceita
+165 ímpar. Não "corrigir" o 166 para 165: o encode quebra
+(erro 187 do ffmpeg).
+
 ## Testar uma publicação (Facebook)
 
 - Usar um vídeo **reserva** (ex.: cavalo-marinho), nunca a abelha

@@ -64,17 +64,21 @@ página de nichos do front-end.
 - **Código:** `src/viralpanel/studio/` — `renderer.py`,
   `subtitles.py`, `avatar.py`, `validator.py`, `inspection.py`,
   `service.py`.
-- **Padrão v8 (base para todos os nichos):** 1080x1920, avatar 262px
-  embaixo à direita, legenda caixa preta embaixo à esquerda, base
-  y=1570, Montserrat Bold 44px, texto branco, palavra-chave na cor
-  do nicho, no máximo 2 linhas por cartão, cartões por frase, sem
-  gancho no topo, sem legenda dupla.
+- **Padrão do Zunto (12/12/2026, substitui o v8):** 1080x1920,
+  avatar 165px embaixo à direita (x=775, y=1620, borda amarela 6px,
+  tipo marca d'água), legenda amarela (`#FFD400`, ou a cor do nicho)
+  com borda preta 8px e SEM caixa/fundo, Montserrat Bold 58px, base
+  y=1660, no máximo 2 linhas por cartão, cartões por frase, sem
+  gancho no topo, sem legenda dupla. O v8 (caixa preta, texto branco,
+  palavra-chave na cor do nicho, avatar 262px) foi aposentado em
+  12/12/2026 — ver `03-nichos.md`.
 - **Por nicho:** a cor da legenda vem do nicho
   (`highlight_color`); avatar e legenda personalizáveis quando o
   nicho define (amostra: animais) — ligados à esteira na Fase 1
   (B2, branch `fase-1-correcoes`), mergida em
   `feature/nichos-saas` em 12/12/2026 (ver D5 em
-  `03-nichos.md`).
+  `03-nichos.md`). A cor muda por nicho; o layout (sem caixa,
+  borda preta, geometria do avatar) é o mesmo para todos.
 - **Validação:** antes de qualquer prévia, o vídeo é conferido
   quadro a quadro (legenda, avatar, pausas, silêncio no final).
 
@@ -95,6 +99,43 @@ página de nichos do front-end.
 > em `docs/broll-fase-1b.md` (na branch 1B). Ressalva: o provedor
 > Omni não foi validado ao vivo (sem chave) — revalidar
 > endpoint/modelo antes do primeiro uso real.
+>
+> **Correção 12/12/2026 (branch
+> `fix/saas-test-video-motion-coherence`, commits `2380ca7`,
+> `2e3e3bb`, `e9ff860`):** o vídeo de teste do nicho memes
+> ("Me at the zoo", 31,46 s) saiu como slides estáticos e
+> incoerentes — e a legenda estava no v8 antigo. Diagnóstico:
+> (1) a montagem forçava `slow_zoom_in` em todas as cenas e o zoom
+> era de 0,15%/frame (~10% em 3 s), imperceptível; clipes de vídeo
+> não ganhavam movimento nenhum; (2) o `pick_best_clip` escolhia
+> por folga de duração e altura, descartando o ranking de
+> relevância do provedor — o clipe certo existia na lista, mas um
+> computador de museu e uma abelha ganharam a cena sobre
+> elefantes; a busca relaxava até 1 palavra genérica ("first",
+> "video") e não havia limiar mínimo de relevância; (3) o
+> padrão de legenda/avatar do código ainda era o v8. Correções:
+> (a) movimento visível por cena — o movimento planejado da cena
+> (`Scene.movement`, ciclado pelo planejador) chega ao segmento;
+> zoom 0,4%/frame (cap 1,35x, ~25–30% por cena de 3 s) e pan com
+> janela animada por frame (`broll/kenburns.py:
+> video_motion_filter`, `broll/montage.py: _segment_filter`);
+> (b) coerência — o pick ordena por relevância do título x query
+> primeiro (`title_match_score`, `broll/providers/wikimedia.py`),
+> só para provedores cujo id é o título; a busca nunca relaxa
+> abaixo de 2 palavras; cena sem candidato coerente quebra para o
+> próximo provedor (e o reuso de buraco prefere relevância, não
+> proximidade); (c) legenda/avatar no padrão 12/12 (ver item 4
+> acima). O validador (`broll/validator.py`) agora reprova cena
+> incoerente (score 0) e cena parada (diferença média < 1,0 entre
+> o início e o fim do plano) — falhar fechado: build reprovado
+> cai no `full_avatar` com alerta no Telegram. Detalhe de
+> implementação: a duração do segmento é controlada por
+> `-frames:v` (contagem exata), não por `-t` — o `-t` cortava o
+> último frame e o vídeo saía 39,83 s em vez de 40 s, o que fazia
+> a medição da última cena cair fora do fim do vídeo. Limitação
+> honesta: sem chaves Pexels/Pixabay, o b-roll vem só do Wikimedia
+> Commons e alguma cena pode continuar fora do tema — a relevância
+> é best-effort com score + porta do validador.
 
 ## 5. Prévia e aprovação
 

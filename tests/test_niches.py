@@ -178,11 +178,12 @@ def test_avatar_invalido_falha():
 def test_perfil_do_nicho_carrega_avatar_e_legenda():
     perfil = ChannelProfile.from_niche(get_niche("animais"))
     assert perfil.cfg["brand"]["avatar"]["borda_cor"] == "#FB923C"
-    assert perfil.cfg["brand"]["avatar"]["tamanho"] == 262
+    assert perfil.cfg["brand"]["avatar"]["tamanho"] == 165
     assert perfil.cfg["brand"]["avatar"]["posicao"] == "inferior-direita"
-    assert perfil.cfg["brand"]["legenda"]["tamanho"] == 44
+    assert perfil.cfg["brand"]["legenda"]["tamanho"] == 58
+    # cor_texto é legado do v8 (não afeta o render; o texto usa cor_da_legenda).
     assert perfil.cfg["brand"]["legenda"]["cor_texto"] == "#FFFFFF"
-    # Curiosidades (Zunto) continua no padrão v8.
+    # Curiosidades (Zunto) continua no padrão do Zunto (12/12).
     perfil_zunto = ChannelProfile.from_niche(get_niche("curiosidades"))
     assert perfil_zunto.cfg["brand"]["avatar"]["borda_cor"] == "#FFD400"
-    assert perfil_zunto.cfg["brand"]["legenda"]["tamanho"] == 44
+    assert perfil_zunto.cfg["brand"]["legenda"]["tamanho"] == 58

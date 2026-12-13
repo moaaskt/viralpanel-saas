@@ -392,7 +392,11 @@ def test_segment_filter_differs_by_movement():
     zoom = _segment_filter("slow_zoom_in", 3.0)
     pan = _segment_filter("slow_pan_left", 3.0)
     assert zoom != pan
-    assert "crop=" in zoom and "crop=" in pan
+    # zoompan (d=1): o crop com w/h animado por ``n`` era no-op silencioso
+    # (o crop só reavalia x/y por frame) — o zoom precisa do zoompan.
+    assert "zoompan=" in zoom and "zoompan=" in pan
+    assert "crop=" not in zoom.split("zoompan=")[1]
+    assert "crop=" not in pan.split("zoompan=")[1]
 
 
 def test_validator_rejects_incoherent_wikimedia_clip(tmp_path):
