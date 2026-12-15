@@ -393,7 +393,22 @@ pedir); validação do Moacir da prévia (msg 3717). Suíte final
 após todos os commits: **643 passed, 2 skipped, 0 failed**
 (21:43 min, 12/12/2026; baseline 616 passed — +27 testes novos).
 
-## Rodada 3 — custo zero: prompts pro Flow + b-roll grátis — 13/12/2026 (em andamento, branch `feature/saas-flow-prompts-free-broll`, NÃO mergida)
+## Rodada 3 — custo zero: prompts pro Flow + b-roll grátis — 13/12/2026 ✅ MERGIDA em `feature/nichos-saas` (15/12/2026, merge `a47ce80`)
+
+> **Atualização 15/12/2026 (Xico):** rodada 3 mergida na branch
+> principal `feature/nichos-saas` (default do repo no GitHub; não
+> existe `master`/`main` neste repo — regra do Moacir de manter a
+> principal sempre atualizada vale para ela). Merge limpo, sem
+> conflitos (a branch de custo zero estava 14 commits à frente e
+> 0 atrás). Auditoria de segurança antes do merge: nenhum segredo,
+> cookie ou token versionado (`.env` e `cookies/*.txt|json` nunca
+> entraram no histórico; `.env.example` só com valores vazios e a
+> senha padrão de desenvolvimento do Postgres local). Suíte
+> completa pós-merge: **673 passed, 2 skipped, 0 failed**
+> (rodada em 4 shards paralelos por limite de CPU/tmpfs da VM).
+> Próximos passos na ordem combinada com o Coragem: rodar na
+> máquina do Moacir; portar gate OCR/mineração multirrede/
+> Biblioteca do original; Zero Terminal.
 
 **Decisão do Moacir (12/12/2026 ~23:59):** "quero gastar nada com
 isso". O vídeo da msg 3717 foi rejeitado por ele: as cenas do meio
