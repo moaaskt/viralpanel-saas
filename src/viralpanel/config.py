@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # ambiente porque a Google já descontinuou um modelo antes.
     pexels_api_key: str | None = None
     pixabay_api_key: str | None = None
+    # Clipes pré-gerados no Google Flow (custo zero): pasta com um arquivo
+    # por cena (scene-00.mp4, ...). None = sem clipes gerados; a cascata
+    # começa no b-roll. Ver viralpanel.broll.generated.
+    generated_clips_dir: str | None = None
     broll_omni_model: str | None = None
     broll_omni_api_key: str | None = None
     broll_budget_per_video_usd: float = 0.0

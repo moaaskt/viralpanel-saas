@@ -5,10 +5,11 @@ import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from viralpanel.config import get_settings
 from viralpanel.media.transcriber import TranscriptionResult
+from viralpanel.scripting.flow_prompts import fix_english_articles
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +104,25 @@ class SceneDraft(BaseModel):
     narration: str = Field(description="Trecho da narração falado nesta cena")
     visual_query_en: str = Field(description="Busca em inglês, 2–4 palavras")
     visual_prompt: str = Field(description="Descrição para geração por IA")
+    video_prompt_en: str = Field(
+        default="",
+        description=(
+            "Prompt de vídeo da cena para o Google Flow/Veo (estilo UGC 2D "
+            "selfie, fotorealista, vertical 9:16); NÃO inclui a "
+            "character_reference do roteiro — ela vai em campo separado e é "
+            "colada no Flow junto com o prompt. Vazio quando o roteirista não "
+            "devolveu — o planejador deriva um padrão do visual_query_en."
+        ),
+    )
     kind: str = Field(default="fato", description="gancho | fato | fechamento")
     movement: str = Field(default="slow_zoom_in", description="Movimento desejado da cena")
+
+    @field_validator("video_prompt_en")
+    @classmethod
+    def _corrige_artigo_en(cls, value: str) -> str:
+        # O LLM escreve "A energetic..." — corrige a/an na validação, para
+        # o erro não chegar ao prompt exportado (ver flow_prompts).
+        return fix_english_articles(value or "")
 
 
 class GeneratedScriptSchema(BaseModel):
@@ -115,6 +133,15 @@ class GeneratedScriptSchema(BaseModel):
     cta: str | None = Field(default=None, description="Chamada para ação opcional")
     estimated_duration_seconds: float = Field(ge=10, le=75)
     factual_claims: list[FactualClaim] = Field(default_factory=list)
+    character_reference: str | None = Field(
+        default=None,
+        description=(
+            "Descrição curta e fixa do personagem/animal do vídeo (inglês), "
+            "em campo separado — NÃO é repetida dentro de cada "
+            "video_prompt_en das cenas; o usuário cola referência + prompt "
+            "no Flow como duas peças."
+        ),
+    )
     scenes: list[SceneDraft] = Field(
         default_factory=list,
         description="Plano de cenas do roteirista (V2); tempos calculados depois, com a voz real.",
@@ -123,6 +150,12 @@ class GeneratedScriptSchema(BaseModel):
         default=None,
         description="JSON validado do perfil de canal (ex.: Zunto), quando o roteiro veio de um perfil",
     )
+
+    @field_validator("character_reference")
+    @classmethod
+    def _corrige_artigo_referencia(cls, value: str | None) -> str | None:
+        # Mesmo corretor do prompt da cena ("A energetic" -> "An energetic").
+        return fix_english_articles(value) if value else value
 
     @property
     def full_text(self) -> str:

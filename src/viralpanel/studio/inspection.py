@@ -456,12 +456,12 @@ class InspectionRunner:
             # o enquadramento dinâmico caia em fundo uniforme — a inspeção de
             # transparência compara o quadro composto com o original e o zoom
             # do enquadramento desloca os pixels. Os cantos do avatar embaixo
-            # à direita (x 678-940, y 1361-1623) caem no fundo base sólido
+            # à direita (x 775-940, y 1620-1785) caem no fundo base sólido
             # (#1e293b), também uniforme — fora da caixa e dos elementos dinâmicos.
             "drawbox=x=80:y=260:w=1000:h=720:color=#334155@0.55:t=fill",
             # Elementos dinâmicos determinísticos comprovando vídeo-base ativo em 24fps
             # Caixa azul em y=600..740: fora da bounding box do avatar
-            # (X 678..940, Y 1361..1623) para não contaminar a inspeção de transparência dos cantos.
+            # (X 775..940, Y 1620..1785) para não contaminar a inspeção de transparência dos cantos.
             f"drawbox=x='140+580*(0.5+0.5*sin(2*PI*t/2.5))':y=600:w=140:h=140:color=#38bdf8:t=fill",
             f"drawbox=x=140:y=740:w='800*(t/{duration})':h=24:color=#10b981:t=fill",
         ]
@@ -573,16 +573,15 @@ class InspectionRunner:
             timestamp_sec=0.5,
         )
 
-        # Padrão v8 da abelha: estilo Default com BorderStyle=3, Outline=16,
-        # Alignment=1 (inferior esquerdo), margens (40, 440, 350) e caixa
-        # preta sólida #000000 (PURE_BLACK).
+        # Padrão do Zunto (12/12): estilo Default com BorderStyle=1
+        # (borda preta 8, SEM caixa), Outline=8, Alignment=3 (direita,
+        # junto do avatar), margens (40, 360, 260) e texto na cor do nicho.
         ass_checks = {
             "exists": ass_file.exists(),
-            "border_style_3": (
-                f",3,16,0,1,{SafeZones9x16.SUBTITLE_MARGIN_LEFT},"
+            "border_style_1_no_box": (
+                f",1,8,0,3,{SafeZones9x16.SUBTITLE_MARGIN_LEFT},"
                 f"{SafeZones9x16.SUBTITLE_MARGIN_RIGHT},{SafeZones9x16.SUBTITLE_MARGIN_V},1"
             ) in ass_content,
-            "solid_black_box": hex_to_ass_color(ZuntoPalette.PURE_BLACK) in ass_content,
             "single_ass_file": True,
         }
 
@@ -1260,9 +1259,9 @@ class InspectionRunner:
             "",
             "Status atual: **`[PENDENTE DE INSPEÇÃO HUMANA]`**",
             "",
-            "- [ ] **Pilar 1 — Ausência de moldura/caixa branca no avatar:** O avatar circular em `X=678..940, Y=1361..1623` está livre de qualquer retângulo ou borda branca opaca `[PENDENTE DE INSPEÇÃO HUMANA]`.",
+            "- [ ] **Pilar 1 — Ausência de moldura/caixa branca no avatar:** O avatar circular em `X=775..940, Y=1620..1785` está livre de qualquer retângulo ou borda branca opaca `[PENDENTE DE INSPEÇÃO HUMANA]`.",
             "- [ ] **Pilar 2 — Canal alfa preservado e contorno Amarelo de Impacto (`#FFD400`):** A região externa ao círculo exibe o vídeo/fundo perfeitamente visível, com anel circular `#FFD400` nítido e onda sonora confinada ao interior do círculo `[PENDENTE DE INSPEÇÃO HUMANA]`.",
-            "- [ ] **Pilar 3 — Camada única de legendas ASS em Safe Zone (`MarginV=350`, base y=1570, 2 linhas a 44px):** A legenda ZUNTO! com caixa opaca `#000000` (`BorderStyle=3`, `Outline=16`) está legível, sem duplicação de legendas e cobrindo adequadamente a área de texto `[PENDENTE DE INSPEÇÃO HUMANA]`.",
+            "- [ ] **Pilar 3 — Camada única de legendas ASS em Safe Zone (`MarginV=260`, base y=1660, 2 linhas a 58px):** A legenda ZUNTO! na cor do nicho com borda preta 8, sem caixa (`BorderStyle=1`, `Outline=8`) está legível, sem duplicação de legendas e cobrindo adequadamente a área de texto `[PENDENTE DE INSPEÇÃO HUMANA]`.",
             "- [ ] **Pilar 4 — Sincronia audiovisual e fluidez:** Áudio neural inteligível (sem zunido/microfonia) e vídeo iniciam e terminam em sincronia, sem cortes abruptos ou descompasso `[PENDENTE DE INSPEÇÃO HUMANA]`.",
             "",
             "---",

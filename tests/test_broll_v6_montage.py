@@ -19,7 +19,13 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from viralpanel.broll.kenburns import clip_has_motion, extract_frame_rgb
-from viralpanel.broll.montage import MontageError, assemble_source_video
+from viralpanel.broll.montage import (
+    MontageError,
+    _segment_filter,
+    assemble_source_video,
+    build_segment,
+    build_video_segment,
+)
 from viralpanel.broll.planner import Scene, ScenePlan
 from viralpanel.broll.providers import Clip
 from viralpanel.broll.providers.stock import PexelsProvider, ResponseCache
@@ -39,11 +45,15 @@ COLORS = ["red", "green", "blue", "yellow", "magenta", "cyan", "orange", "purple
 
 
 def _make_clip(tmp_path, name, color, duration=6.0):
+    # Textura animada (testsrc) em vez de cor sólida: o validador de movimento
+    # mede a diferença entre o início e o fim de cada cena, e um zoom sobre
+    # cor sólida continua sólido (diferença ~0). O ``color`` só diferencia o
+    # nome do arquivo — o conteúdo é o mesmo padrão animado.
     path = tmp_path / name
     subprocess.run(
         [
             "ffmpeg", "-y", "-f", "lavfi",
-            "-i", f"color=c={color}:s=720x1280:r=24:d={duration}",
+            "-i", f"testsrc=size=720x1280:rate=24:duration={duration}",
             "-c:v", "libx264", "-pix_fmt", "yuv420p",
             str(path),
         ],
@@ -93,8 +103,8 @@ def _resolved_with_real_clips(tmp_path, plan, unresolved=()):
     return resolved
 
 
-def _ass_file(tmp_path, margin_r=440, margin_l=40, margin_v=350):
-    """ASS mínimo com PlayRes 1080x1920 e margens do padrão v8."""
+def _ass_file(tmp_path, margin_r=360, margin_l=40, margin_v=260):
+    """ASS mínimo com PlayRes 1080x1920 e margens do padrão do Zunto (12/12)."""
     content = (
         "[Script Info]\n"
         "PlayResX: 1080\n"
@@ -103,8 +113,8 @@ def _ass_file(tmp_path, margin_r=440, margin_l=40, margin_v=350):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Default,Montserrat,44,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,"
-        f"1,0,0,0,100,100,0,0,3,16,0,2,{margin_l},{margin_r},{margin_v},1\n"
+        f"Style: Default,Montserrat,58,&H0000D4FF&,&H0000D4FF&,&H00000000,&H00000000,"
+        f"1,0,0,0,100,100,0,0,1,8,0,3,{margin_l},{margin_r},{margin_v},1\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
         "Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,Você sabia que gatos não sentem doce?\n"
@@ -316,3 +326,127 @@ def test_studio_produce_uses_broll_source_in_reaction_layout(tmp_path):
     assert final_asset.asset_type == "final_video"
     # Nenhum alerta de emergência: o vídeo tem cenas de verdade.
     assert notifier.client.messages == []
+
+
+# --- Regressão do vídeo de teste do memes (12/12): slides estáticos e
+# incoerentes. O zoom antigo era tão sutil que o vídeo parecia slides, e
+# a escolha ignorava a relevância do título. ---
+
+
+def _static_textured_clip(tmp_path, name, duration=6.0):
+    """Clipe de vídeo ESTÁTICO com textura (foto em loop): o pior caso do
+    vídeo de teste — sem o filtro de movimento, ele sai como slide."""
+    photo = tmp_path / f"{name}.png"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=1:duration=1",
+         "-frames:v", "1", str(photo)],
+        check=True, capture_output=True, timeout=60,
+    )
+    path = tmp_path / name
+    subprocess.run(
+        ["ffmpeg", "-y", "-loop", "1", "-i", str(photo), "-t", str(duration),
+         "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)],
+        check=True, capture_output=True, timeout=60,
+    )
+    return path
+
+
+def test_static_video_clip_gets_motion_in_segment(tmp_path):
+    """Um clipe de vídeo estático (foto em loop) não pode sair como slide:
+    a montagem aplica zoom/pan e o segmento ganha movimento mensurável."""
+    clip_path = _static_textured_clip(tmp_path, "static.mp4")
+    # Sem o filtro, o clipe é perfeitamente parado (frames 0,15 s e 5,85 s iguais).
+    assert clip_has_motion(clip_path, 6.0) is False
+    for movement in ("slow_zoom_in", "slow_zoom_out", "slow_pan_left", "slow_pan_right"):
+        out = tmp_path / f"seg-{movement}.mp4"
+        build_video_segment(
+            clip_path, clip_duration=6.0, scene_duration=3.0,
+            start_offset=0.0, output_path=out, movement=movement,
+        )
+        assert clip_has_motion(out, 3.0) is True, f"segmento {movement} ficou parado"
+
+
+def test_build_segment_uses_planned_movement(tmp_path):
+    """O movimento do plano (Scene.movement) chega ao segmento: zoom e pan
+    geram enquadramentos diferentes do mesmo clipe estático."""
+    clip_path = _static_textured_clip(tmp_path, "static2.mp4")
+    clip = Clip(
+        provider="wikimedia", clip_id="File:Elephants at the zoo.jpg",
+        page_url="u", author="a", license="CC", file_url=str(clip_path),
+        width=720, height=1280, duration=6.0,
+    )
+    resolved = ResolvedScene(scene_index=0, clip=clip, local_path=clip_path, source="stock")
+    zoom = build_segment(resolved, 3.0, tmp_path / "work-zoom", movement="slow_zoom_in")
+    pan = build_segment(resolved, 3.0, tmp_path / "work-pan", movement="slow_pan_left")
+    assert clip_has_motion(zoom, 3.0) is True
+    assert clip_has_motion(pan, 3.0) is True
+    # Enquadramentos diferentes: o quadro final do zoom não é o do pan.
+    zoom_frame = extract_frame_rgb(zoom, 2.8)
+    pan_frame = extract_frame_rgb(pan, 2.8)
+    diff = sum(abs(a - b) for a, b in zip(zoom_frame[::997], pan_frame[::997])) / len(zoom_frame[::997])
+    assert diff > 1.0, "zoom e pan produziram o mesmo quadro final"
+
+
+def test_segment_filter_differs_by_movement():
+    """O filtro de segmento carrega o movimento pedido (não um fixo)."""
+    zoom = _segment_filter("slow_zoom_in", 3.0)
+    pan = _segment_filter("slow_pan_left", 3.0)
+    assert zoom != pan
+    # zoompan (d=1): o crop com w/h animado por ``n`` era no-op silencioso
+    # (o crop só reavalia x/y por frame) — o zoom precisa do zoompan.
+    assert "zoompan=" in zoom and "zoompan=" in pan
+    assert "crop=" not in zoom.split("zoompan=")[1]
+    assert "crop=" not in pan.split("zoompan=")[1]
+
+
+def test_validator_rejects_incoherent_wikimedia_clip(tmp_path):
+    """Título sem nenhuma palavra da query reprova (o computador de museu
+    do vídeo de teste não passaria). Título coerente passa."""
+    plan = _ten_scene_plan()
+    # Cena 0 fala de elefantes no zoológico; as demais mantêm "query i".
+    plan = ScenePlan(
+        scenes=[plan.scenes[0].model_copy(update={"visual_query_en": "elephants zoo"})] + plan.scenes[1:],
+        voice_duration=40.0,
+    )
+    resolved = _resolved_with_real_clips(tmp_path, plan)
+    service = BrollService(providers=[], storage=StorageManager(tmp_path / "storage"))
+    manifest = service.manifest(resolved)
+    # Troca só a cena 0 por um clipe Wikimedia incoerente (título de museu).
+    manifest["clips"][0] = {
+        "scene_index": 0, "provider": "wikimedia",
+        "id": "File:BBC Micro computer museum.jpg", "resolved": True,
+    }
+    out = tmp_path / "source.mp4"
+    assemble_source_video(resolved, plan, out)
+    validation = validate_broll_video(out, plan=plan, manifest=manifest)
+    assert validation.is_valid is False
+    assert any("incoerente" in e and "Cena 0" in e for e in validation.errors)
+    assert validation.metrics["relevance"][0] == 0
+    # O mesmo clipe com título coerente passa na régua de relevância.
+    manifest["clips"][0]["id"] = "File:Elephants at the zoo.jpg"
+    validation = validate_broll_video(out, plan=plan, manifest=manifest)
+    assert validation.is_valid, validation.errors
+    assert validation.metrics["relevance"][0] == 2
+
+
+def test_validator_rejects_static_scene(tmp_path):
+    """Vídeo de 40 s feito de uma única imagem parada: todas as cenas são
+    reprovadas como paradas (diferença ~0 entre início e fim do plano)."""
+    plan = _ten_scene_plan()
+    photo = tmp_path / "photo.png"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=1:duration=1",
+         "-frames:v", "1", str(photo)],
+        check=True, capture_output=True, timeout=60,
+    )
+    out = tmp_path / "static.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loop", "1", "-i", str(photo), "-t", "40",
+         "-vf", "scale=1080:1920", "-r", "24", "-c:v", "libx264",
+         "-pix_fmt", "yuv420p", str(out)],
+        check=True, capture_output=True, timeout=60,
+    )
+    validation = validate_broll_video(out, plan=plan)
+    assert validation.is_valid is False
+    assert any("parada" in e for e in validation.errors)
+    assert all(v is not None and v < 1.0 for v in validation.metrics["motion"].values())

@@ -184,6 +184,13 @@ FACTS = {
     "memes": {
         "titulo": "O primeiro vídeo do YouTube",
         "fonte": "História documentada — 'Me at the zoo', 23/04/2005, Jawed Karim, 19 segundos",
+        # Guarda de fato (12/12/2026, rodada 3): a 5ª tentativa do vídeo de
+        # teste disse "mais de cinquenta horas enviadas por minuto" — o
+        # número real é 500+/min. A transcrição acima já diz 500, mas o
+        # roteirista trocou por 50; a tentativa que violar a guarda é
+        # descartada e o loop tenta de novo (não remenda texto à mão).
+        "must_contain_any": ["500", "quinhentas"],
+        "must_not_contain": ["cinquenta horas"],
         "transcricao": (
             "Você sabia que o primeiro vídeo do YouTube tem só 19 segundos? "
             "Ele foi postado em 23 de abril de 2005 por Jawed Karim, um dos fundadores "
@@ -218,9 +225,41 @@ if missing:
     sys.exit(2)
 
 
+def _fact_guard_violations(script_text: str, fact: dict) -> list[str]:
+    """Guarda de fato: o roteiro não pode trocar um número da transcrição.
+
+    ``must_contain_any``: pelo menos uma das formas tem que aparecer
+    (ex.: "500" ou "quinhentas"); ``must_not_contain``: nenhuma pode
+    aparecer (ex.: "cinquenta horas" no lugar de 500). Devolve a lista
+    de violações (vazia = passou). A tentativa que viola é descartada e
+    o loop gera outro roteiro — nunca remenda o texto à mão.
+    """
+    text = (script_text or "").lower()
+    violations: list[str] = []
+    required = fact.get("must_contain_any") or []
+    if required and not any(str(item).lower() in text for item in required):
+        violations.append(f"falta um de {required}")
+    for forbidden in fact.get("must_not_contain") or []:
+        if str(forbidden).lower() in text:
+            violations.append(f"contém {forbidden!r} (número errado)")
+    return violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--niche", required=True, choices=sorted(FACTS))
+    parser.add_argument(
+        "--no-telegram", action="store_true",
+        help="não envia a prévia ao Telegram; grava preview.json no "
+             "diretório do E2E para QA antes do envio (regra: assistir e "
+             "conferir frames antes de qualquer prévia).",
+    )
+    parser.add_argument(
+        "--generated-clips-dir", default=None,
+        help="pasta com clipes pré-gerados no Google Flow (scene-00.mp4, "
+             "scene-01.mp4, ...); validados fail-closed e usados no lugar "
+             "do b-roll naquelas cenas.",
+    )
     args = parser.parse_args()
 
     niche_id = args.niche
@@ -289,6 +328,11 @@ def main() -> int:
     for attempt in range(1, 5):
         generated = writer.generate(transcription)
         script_text = generated.full_text
+        violations = _fact_guard_violations(script_text, fact)
+        if violations:
+            print(f"tentativa {attempt}: REJEITADA pela guarda de fato "
+                  f"({'; '.join(violations)}); tentando de novo...")
+            continue
         _, voice_duration = voice.synthesize(script_text, probe_wav)
         print(f"tentativa {attempt}: roteiro {len(script_text)} chars, "
               f"voz {voice_duration:.1f}s, hook={generated.hook!r}")
@@ -305,6 +349,11 @@ def main() -> int:
             )
             generated = writer.generate(transcription, fallback_context=hint)
             script_text = generated.full_text
+            violations = _fact_guard_violations(script_text, fact)
+            if violations:
+                print(f"expansão {extra}: REJEITADA pela guarda de fato "
+                      f"({'; '.join(violations)}); tentando de novo...")
+                continue
             _, voice_duration = voice.synthesize(script_text, probe_wav)
             print(f"expansão {extra}: roteiro {len(script_text)} chars, "
                   f"voz {voice_duration:.1f}s, hook={generated.hook!r}")
@@ -361,11 +410,17 @@ def main() -> int:
     supervision = SupervisionService(client=client, supervised_mode=True)
 
     storage = StorageManager(storage_dir)
-    broll = build_broll_service(storage=storage)
+    broll = build_broll_service(
+        storage=storage, generated_clips_dir=args.generated_clips_dir
+    )
     if broll is None:
         print("E2E FALHOU (sem provedor de b-roll disponivel)")
         return 1
-    print(f"b-roll: {[p.name for p in broll.providers]}")
+    print(f"b-roll: {[p.name for p in broll.providers]} "
+          f"(disponíveis: {[p.name for p in broll.providers if p.available]}; "
+          f"sem chave Pexels/Pixabay, cai para o Wikimedia)")
+    if args.generated_clips_dir:
+        print(f"clipes gerados (Flow): {args.generated_clips_dir}")
     studio = StudioService(
         voice_synthesizer=voice,
         avatar_animator=AudioReactiveAvatarAnimator(),
@@ -374,6 +429,7 @@ def main() -> int:
         highlight_color=niche.cor_da_legenda,
         notifier=supervision.notifier,
         broll_service=broll,
+        generated_clips_dir=args.generated_clips_dir,
     )
     with factory() as db:
         script = db.get(Script, script_id)
@@ -394,6 +450,54 @@ def main() -> int:
     if not manifest:
         print("E2E FALHOU (sem b-roll animado; nada enviado ao Telegram)")
         return 1
+
+    # Prompts de vídeo para o Flow (custo zero): um por cena, com a
+    # character_reference do roteiro SEPARADA (nunca embutida no prompt).
+    # Vão para o preview.json e para a mensagem do Telegram junto com a prévia.
+    from viralpanel.scripting.flow_prompts import (
+        build_flow_prompts,
+        render_flow_prompts_text,
+    )
+
+    character_reference = (
+        getattr(generated, "character_reference", None)
+        or (generated.profile_data or {}).get("character_reference")
+    )
+    flow_prompts = build_flow_prompts(scenes, character_reference)
+    flow_prompts_text = render_flow_prompts_text(flow_prompts, character_reference)
+    print("prompts do Flow:")
+    print(flow_prompts_text)
+    preview = {
+        "niche": niche_id,
+        "title": fact["titulo"],
+        "source": fact["fonte"],
+        "hook": generated.hook or "",
+        "audience_question": generated.cta or "",
+        "narration": script_text,
+        "verification": [
+            {"claim": c.claim, "status": c.verification_status, "source": c.source_reference}
+            for c in generated.factual_claims
+        ],
+        "video": str(final_path),
+        "duration_s": duration,
+        "character_reference": character_reference,
+        "flow_prompts": flow_prompts,
+        "flow_prompts_text": flow_prompts_text,
+        "broll_providers_available": [p.name for p in broll.providers if p.available],
+        "broll_providers_configured": [p.name for p in broll.providers],
+        "manifest": manifest,
+        "scene_plan": plan,
+    }
+    preview_path = e2e_dir / "preview.json"
+    preview_path.write_text(json.dumps(preview, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"preview.json: {preview_path}")
+
+    if args.no_telegram:
+        # QA antes do envio: a prévia só vai ao Telegram depois de
+        # assistir e conferir frames (ver scripts/send_e2e_preview.py).
+        print("E2E OK (sem envio ao Telegram — --no-telegram; "
+              "rode scripts/send_e2e_preview.py após o QA)")
+        return 0
 
     sent: list[dict] = []
 

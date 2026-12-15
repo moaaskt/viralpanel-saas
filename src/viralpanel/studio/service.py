@@ -71,11 +71,12 @@ class StudioService:
         niche: Niche | None = None,
         notifier: TelegramNotifier | None = None,
         broll_service: object | None = None,
+        generated_clips_dir=None,
     ):
         """``niche`` (B2) liga avatar e legenda do nicho à esteira: o avatar
         (tamanho, posição, borda) e a legenda (fonte, tamanho, cores,
         posição) do nicho passam a valer na renderização. Sem nicho, vale
-        o padrão v8 do Zunto (fallback em ``niches.py``)."""
+        o padrão do Zunto (fallback em ``niches.py``)."""
         if layout not in ("reaction", "full_avatar"):
             raise ValueError(f"Layout de renderização desconhecido: {layout!r}")
         if layout_fallback is not None and layout_fallback not in ("reaction", "full_avatar"):
@@ -85,7 +86,7 @@ class StudioService:
         self.renderer = renderer or ReactionVideoRenderer()
         self.storage = storage or StorageManager()
         self.niche = niche
-        # B2: avatar e legenda do nicho (fallback v8 quando sem nicho).
+        # B2: avatar e legenda do nicho (fallback do Zunto quando sem nicho).
         self.niche_avatar = avatar_for_niche(niche)
         self.niche_legenda = legenda_for_niche(niche)
         if avatar_config is not None:
@@ -104,7 +105,7 @@ class StudioService:
         self.composition = composition or ReactionCompositionSpec()
         self.layout = layout
         self.layout_fallback = layout_fallback
-        # Cor de destaque da legenda do nicho (#FFD400 no Zunto, padrão v8).
+        # Cor da legenda do nicho (#FFD400 no Zunto, padrão do Zunto).
         self.highlight_color = highlight_color or (
             niche.cor_da_legenda if niche is not None else "#FFD400"
         )
@@ -113,6 +114,9 @@ class StudioService:
         # V6: serviço de b-roll (viralpanel.broll) que monta o source.mp4 real
         # a partir do plano de cenas. None = comportamento legado (sem cenas).
         self.broll_service = broll_service
+        # Clipes pré-gerados no Google Flow (custo zero): repassado ao
+        # build_source_video; None = sem clipes gerados.
+        self.generated_clips_dir = generated_clips_dir
         # Último manifesto/plan do b-roll produzido (V7): o pipeline grava
         # em run_metadata (mesmo padrão de voice.last_word_timestamps).
         self.last_broll_manifest: dict | None = None
@@ -221,8 +225,11 @@ class StudioService:
                 )
 
             subtitles_path = assets_dir / "captions.ass"
-            # B2: fonte, tamanho, cores e posição da legenda vêm do nicho
-            # (fallback v8); as margens ASS vêm de NicheLegenda.ass_margins().
+            # B2: fonte, tamanho e posição da legenda vêm do nicho; as
+            # margens ASS vêm de NicheLegenda.ass_margins(). Padrão 12/12:
+            # o texto é TODO na cor do nicho (cor_da_legenda) — sem caixa
+            # preta e sem palavra-chave de cor diferente. cor_texto/
+            # cor_fundo do nicho são legado do v8 e não afetam o render.
             margin_l, margin_r, margin_v = self.niche_legenda.ass_margins()
             job_config = SubtitleJobConfig(
                 script_text=script_text,
@@ -233,7 +240,7 @@ class StudioService:
                 margin_l=margin_l,
                 margin_r=margin_r,
                 margin_v=margin_v,
-                text_color=self.niche_legenda.cor_texto,
+                text_color=self.highlight_color,
                 background_color=self.niche_legenda.cor_fundo,
                 timing_mode="word_timestamp_aligned" if word_timestamps else "proportional_character_estimate",
                 word_timestamps=word_timestamps,
@@ -255,6 +262,7 @@ class StudioService:
                         voice_duration,
                         word_timestamps,
                         ass_path=subtitles_path,
+                        generated_clips_dir=self.generated_clips_dir,
                     )
                 except Exception as exc:
                     logger.warning("B-roll falhou no run %s: %s", run_id, exc)
@@ -303,7 +311,7 @@ class StudioService:
                 avatar_config=self.avatar_config,
                 composition=self.composition,
                 layout=effective_layout,
-                # PADRÃO v8 DA ABELHA (11/12): SEM caixa de gancho no topo e
+                # PADRÃO DO ZUNTO: SEM caixa de gancho no topo e
                 # SEM CTA duplicado no topo — o gancho é o primeiro cartão da
                 # legenda e o CTA é o cartão final da legenda. O overlay de
                 # gancho/CTA continua disponível via render explícito

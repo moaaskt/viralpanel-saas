@@ -62,7 +62,7 @@ def _resolve_studio_layout_fallback() -> str | None:
         return None
 
 
-def build_broll_service(storage=None):
+def build_broll_service(storage=None, generated_clips_dir=None):
     """B-roll da Fase 1B (V3–V6): Pexels/Pixabay + Omni com teto zero por padrão.
 
     O Wikimedia Commons (sem chave) é o último provedor da cascata, então
@@ -70,6 +70,10 @@ def build_broll_service(storage=None):
     Commons; sem nenhum provedor disponível e sem modelo Omni, devolve
     None — o Studio mantém o comportamento legado e o full_avatar
     continua como emergência (com alerta no Telegram, V1).
+
+    ``generated_clips_dir`` (ou a variável GENERATED_CLIPS_DIR): pasta com
+    clipes pré-gerados no Google Flow (scene-00.mp4, scene-01.mp4, ...),
+    validados fail-closed e usados no lugar do b-roll naquelas cenas.
     """
     from viralpanel.broll.providers.omni import BudgetTracker, OmniProvider
     from viralpanel.broll.providers.stock import ResponseCache, default_stock_providers
@@ -95,6 +99,11 @@ def build_broll_service(storage=None):
         storage=storage,
         generative_provider=omni,
         max_generative_scenes_per_video=settings.broll_max_generative_scenes_per_video,
+        generated_clips_dir=(
+            generated_clips_dir
+            if generated_clips_dir is not None
+            else getattr(settings, "generated_clips_dir", None)
+        ),
     )
 
 

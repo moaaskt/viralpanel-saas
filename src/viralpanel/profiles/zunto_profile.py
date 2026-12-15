@@ -40,7 +40,7 @@ class ChannelProfile:
         Copia o perfil Zunto (a referência que funciona) e altera o que
         o nicho manda: tema (garimpagem), tom da voz (roteiro), cor da
         legenda, avatar e legenda. Todo o resto — layout, grade, aprovação —
-        continua igual ao Zunto. O que o nicho não define usa o padrão v8.
+        continua igual ao Zunto. O que o nicho não define usa o padrão do Zunto.
         """
         import copy
 

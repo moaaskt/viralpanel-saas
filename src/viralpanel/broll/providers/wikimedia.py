@@ -36,35 +36,99 @@ USER_AGENT = (
 PHOTO_MIMES = ("image/jpeg", "image/png")
 
 
-def _title_match_score(title: str, query: str) -> int:
-    """Quantas palavras da busca aparecem no título do arquivo.
+#: Palavras que não carregam assunto no título de um arquivo do Commons.
+#: "video"/"youtube" aparecem em qualquer thumb de vídeo do YouTube
+#: ("Watergate Pie ... - YouTube - 0-9-53.jpg"); "old" aparece em
+#: "Good Old Fashioned" e "500 million year old". Contar essas palavras
+#: faz uma torta ou um rosto aleatório "casar" com a query
+#: "old youtube video" — foi o que colocou a torta e o rosto da
+#: Susan Scott no gancho do vídeo de teste do memes (12/12/2026).
+#: O score só conta palavras com assunto: o que sobra depois de
+#: tirar essas.
+GENERIC_TITLE_WORDS = frozenset({
+    "video", "youtube", "photo", "image", "picture", "file",
+    "old", "new", "the", "a", "an", "of", "in", "on", "at",
+    "and", "with", "for", "to", "from", "by",
+})
+
+
+def meaningful_query_words(query: str | None) -> list[str]:
+    """Palavras da query que carregam assunto (sem as genéricas)."""
+    if not query:
+        return []
+    import re
+
+    return [
+        w for w in re.findall(r"[a-zà-ú0-9]+", query.lower())
+        if w not in GENERIC_TITLE_WORDS
+    ]
+
+
+def min_title_match_score(query: str | None) -> int:
+    """Score mínimo para um clipe casar com a cena.
+
+    Query com 3+ palavras de assunto exige 2 acertos no título —
+    1 acerto só (ex.: "video" ou "old") já provou deixar entrar
+    torta e rosto aleatório no gancho. Query curta (1–2 palavras
+    de assunto) exige 1 acerto. Query só com palavras genéricas
+    ("old youtube video" → nenhuma de assunto) não casa com nada:
+    o score é sempre 0 e a cena fica sem resolução (reuso de
+    clipe próximo) em vez de ganhar um visual aleatório.
+    """
+    return 2 if len(meaningful_query_words(query)) >= 3 else 1
+
+
+def title_match_score(title: str, query: str | None) -> int:
+    """Quantas palavras COM ASSUNTO da busca aparecem no título do arquivo.
 
     A busca do Commons é full-text (descrição, categorias): uma busca
     por "sweet taste" devolve foto de sobremesa, retrato de marajá e
     aquário de 1893 — tudo com alguma palavra na descrição. O título
     do arquivo é o sinal mais confiável de que a imagem é sobre o
     assunto ("Confused cat.jpg" vs. "Portrait painting of Maharaja
-    Ranjit Singh").
+    Ranjit Singh).
+
+    Palavras genéricas ("video", "youtube", "old", ...) NÃO contam:
+    elas aparecem em qualquer título e deixavam entrar visual
+    incoerente — a torta Watergate e o rosto da Susan Scott no
+    gancho do vídeo de teste do memes (query "old youtube video",
+    score antigo 1 por "youtube"/"video"). Com o score novo, as
+    duas dão 0 e o clipe é recusado (ver ``min_title_match_score``).
+
+    Pública porque a escolha do clipe (``pick_best_clip``), o reuso de
+    buraco (``montage``) e o validador usam o mesmo sinal: um clipe só
+    é coerente com a cena quando o score atinge
+    ``min_title_match_score(query)``. Provedores de id opaco
+    (Pexels/Pixabay/Omni) devolvem 0 para tudo — a busca deles já é
+    por query, então a ordem do provedor manda nesses casos.
     """
+    if not query:
+        return 0
     import re
 
     def words(text: str) -> set[str]:
         return set(re.findall(r"[a-zà-ú0-9]+", text.lower()))
 
     title_words = words(title.replace("File:", ""))
-    return sum(1 for w in words(query) if w in title_words)
+    return sum(1 for w in meaningful_query_words(query) if w in title_words)
+
+
+# Compatibilidade: o nome privado era usado em testes e no ranking interno.
+_title_match_score = title_match_score
 
 
 def _rank_key(clip: Clip, query: str) -> tuple:
     # Relevância do título primeiro; retrato depois (o pick_best_clip
     # exige retrato); altura perto de 1080 por último.
-    return (-_title_match_score(clip.clip_id, query), not clip.is_portrait, abs(clip.height - 1080))
+    return (-title_match_score(clip.clip_id, query), not clip.is_portrait, abs(clip.height - 1080))
 
 
 class WikimediaCommonsProvider(BrollProvider):
     """B-roll do Wikimedia Commons, sem chave."""
 
     name = "wikimedia"
+    # O clip_id é o título do arquivo: a relevância pode (e deve) ser medida.
+    ids_are_titles = True
 
     def __init__(self, user_agent: str = USER_AGENT, opener=None):
         self.user_agent = user_agent
@@ -96,9 +160,16 @@ class WikimediaCommonsProvider(BrollProvider):
         # com 4 palavras específicas ("vintage retro computer 1950s")
         # devolve zero resultados, e a cena ficava sem clipe. Relaxar
         # progressivamente (tirar a última palavra) até achar algo.
+        # Piso de 2 palavras (12/12): relaxar até 1 palavra genérica
+        # ("first", "video") devolvia qualquer coisa — foi assim que o
+        # vídeo de teste do memes ganhou um computador de museu e uma
+        # estação de metrô de Berlim. Query de 1 palavra só relaxa nela
+        # mesma; sem resultado com 2+ palavras, a cena fica sem clipe e
+        # cai no reuso mais relevante / validador, em vez de usar lixo.
         words = query.split()
+        floor = 1 if len(words) <= 1 else 2
         data = None
-        for n in range(len(words), 0, -1):
+        for n in range(len(words), floor - 1, -1):
             attempt = " ".join(words[:n])
             data = self._query(attempt, 6, limit, filetype)
             pages = (data.get("query") or {}).get("pages") or {}

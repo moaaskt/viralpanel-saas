@@ -101,6 +101,16 @@ class Scene(BaseModel):
         description="Busca em inglês para o banco de vídeos, 2–4 palavras."
     )
     visual_prompt: str = Field(description="Descrição para geração por IA.")
+    video_prompt_en: str = Field(
+        default="",
+        description=(
+            "Prompt de vídeo da cena para o Google Flow/Veo (estilo UGC 2D "
+            "selfie, vertical 9:16); NÃO inclui a character_reference do "
+            "roteiro — ela vai separada na exportação do Flow. Vazio no plano "
+            "automático — o roteirista é quem escreve; o fallback deriva um "
+            "padrão do visual_query_en."
+        ),
+    )
     movement: str = Field(default="slow_zoom_in", description="Movimento desejado da cena.")
     start: float = Field(ge=0.0)
     end: float = Field(gt=0.0)
@@ -183,6 +193,15 @@ def _movement_for(index: int) -> str:
     return MOVEMENTS[index % len(MOVEMENTS)]
 
 
+def _default_video_prompt(query: str) -> str:
+    """Prompt de vídeo padrão (plano automático): UGC selfie, filmável."""
+    return (
+        f"UGC selfie-style vertical video of {query}, photorealistic, "
+        "handheld phone camera, natural light, subject doing something "
+        "visible, vertical 9:16, no on-screen text"
+    )
+
+
 def _scene_from_words(
     index: int,
     kind: SceneKind,
@@ -191,6 +210,7 @@ def _scene_from_words(
     end: float,
     visual_query_en: str | None = None,
     visual_prompt: str | None = None,
+    video_prompt_en: str | None = None,
     movement: str | None = None,
 ) -> Scene:
     text = " ".join(str(w["word"]) for w in words).strip()
@@ -201,6 +221,7 @@ def _scene_from_words(
         narration_text=text,
         visual_query_en=query,
         visual_prompt=visual_prompt or f"Cinematic vertical video of {query}, natural light, high detail",
+        video_prompt_en=video_prompt_en or _default_video_prompt(query),
         movement=movement or _movement_for(index),
         start=round(start, 3),
         end=round(end, 3),
@@ -395,6 +416,7 @@ def retime_llm_scenes(
                 end=end,
                 visual_query_en=scene.get("visual_query_en"),
                 visual_prompt=scene.get("visual_prompt"),
+                video_prompt_en=scene.get("video_prompt_en"),
                 movement=scene.get("movement"),
             )
         )
@@ -446,6 +468,7 @@ def _retime_llm_proportional(llm_scenes: list[dict], voice_duration: float) -> S
                 end=end,
                 visual_query_en=scene.get("visual_query_en"),
                 visual_prompt=scene.get("visual_prompt"),
+                video_prompt_en=scene.get("video_prompt_en"),
                 movement=scene.get("movement"),
             )
         )
@@ -497,6 +520,7 @@ def _split_long_scenes(scenes: list[Scene]) -> list[Scene]:
                     narration_text=" ".join(chunk) or scene.narration_text,
                     visual_query_en=scene.visual_query_en,
                     visual_prompt=scene.visual_prompt,
+                    video_prompt_en=scene.video_prompt_en,
                     movement=_movement_for(len(out)),
                     start=round(cursor, 3),
                     end=round(end, 3),

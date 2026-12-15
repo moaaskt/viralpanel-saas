@@ -70,6 +70,12 @@ class BrollProvider(ABC):
 
     name: str = "base"
 
+    #: True quando o ``clip_id`` é o título do arquivo (Wikimedia): a
+    #: relevância título x query pode ser medida e exigida. Provedores
+    #: de id opaco (Pexels/Pixabay/Omni) deixam False — a busca deles já
+    #: é por query, então a ordem do provedor manda.
+    ids_are_titles: bool = False
+
     @property
     @abstractmethod
     def available(self) -> bool:

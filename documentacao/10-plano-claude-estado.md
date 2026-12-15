@@ -227,7 +227,10 @@ Um vídeo animado por nicho, via `scripts/e2e_nicho_video_telegram.py`
 (roteiro Gemini/Groq → Edge-TTS → b-roll Wikimedia → FFmpeg →
 prévia supervisionada no Telegram, `awaiting_approval`, **0
 publicações**). Todos em 1080x1920, layout reaction (animado, cortes
-2–4s), padrão v8 de legenda/avatar. Mensagens no Telegram do Moacir
+2–4s), padrão v8 de legenda/avatar — **o v8 foi substituído pelo
+padrão 12/12 na noite de 12/12 (ver seção "Correção do vídeo de
+teste" abaixo); o vídeo de memes (3666) foi rejeitado pelo Moacir
+e será refeito.** Mensagens no Telegram do Moacir
 (bot moa_hermes_agent_bot):
 
 | Nicho | Fato | Duração | Cenas | Telegram msg |
@@ -277,6 +280,198 @@ estação de metrô no vídeo de memes; página de diário manuscrito no
 de animais). Layout, voz, fato e animação estão certos; a relevância
 das imagens melhora com chave de banco comercial. O Moacir valida
 os vídeos em 13/12/2026.
+
+## Correção do vídeo de teste — 12/12/2026 (noite) ✅ concluída (aguardando validação do Moacir)
+
+O Moacir rejeitou o vídeo de teste do memes (msg 3666) na noite de
+12/12: sequência de imagens estáticas sem animação, visuais sem
+relação com a narração (computador de museu, abelha, estação de
+metrô de Berlim, lago por satélite, balança de cozinha — só os
+elefantes tinham relação) e legenda no padrão v8 antigo (caixa
+preta, texto branco, palavra-chave rosa, avatar 262px). Ele pediu
+para pausar os vídeos Zunto e focar no painel do SaaS.
+
+Branch de trabalho: `fix/saas-test-video-motion-coherence`
+(a partir de `feature/nichos-saas`, **sem merge** na branch padrão
+até ele pedir). Commits: `2380ca7` (movimento + coerência),
+`2e3e3bb` (legenda/avatar no padrão 12/12), `e9ff860` (testes no
+novo padrão + regressão do vídeo de teste), `f613998` (zoom real
+por zoompan + padrão 12/12 sem furos), `505c700` (score de
+relevância só com palavras de assunto + mínimo 2), `88feb84`
+(prompt do roteirista: só query concreta e pesquisável).
+
+**Diagnóstico (confirmado nos quadros do vídeo e nos artefatos da
+run):**
+- *Estático:* a montagem forçava `slow_zoom_in` em todas as cenas
+  e o zoom era 0,15%/frame (~10% em 3 s), imperceptível; clipes de
+  vídeo não ganhavam movimento nenhum; o `clip_has_motion` só
+  existia nos testes, nunca no validador de produção.
+- *Incoerente:* o `pick_best_clip` escolhia por folga de duração e
+  altura, descartando o ranking de relevância do provedor; a busca
+  relaxava até 1 palavra genérica; não havia limiar mínimo de
+  relevância.
+- *Legenda/avatar v8:* o padrão 12/12 (gato v7, feito à mão) nunca
+  tinha sido portado para o código do sistema.
+
+**O que mudou:**
+- *Movimento:* o movimento planejado da cena chega ao segmento;
+  zoom 0,4%/frame (cap 1,35x, ~25–30% por cena de 3 s), pan com
+  janela animada; clipes de vídeo ganham o mesmo filtro
+  (`video_motion_filter`). Duração do segmento controlada por
+  `-frames:v` (o `-t` cortava o último frame e o vídeo saía
+  39,83 s em vez de 40 s). **Achado dos testes de regressão:** o
+  filtro de zoom por `crop` com w/h animado por `n` era no-op
+  silencioso no ffmpeg 8.1 — o crop só reavalia x/y por frame,
+  w/h são fixos na inicialização — então o zoom não animava nada
+  (diferença medida 0,01 num clipe estático, mesmo com zoom
+  "dramático"). O zoom foi refeito com `zoompan` (d=1, `z` por
+  `on`); o pan por crop com x animado funcionava (dif. 69) e
+  também migrou para o zoompan para unificar. Verificado ao vivo:
+  clipe estático texturizado ganha movimento nos 4 movimentos
+  (zoom in/out, pan esq/dir).
+- *Coerência:* pick ordena por relevância do título x query
+  primeiro (só para provedores cujo id é o título — Wikimedia);
+  busca nunca relaxa abaixo de 2 palavras; cena sem candidato
+  coerente quebra para o próximo provedor; validador reprova cena
+  incoerente (score 0) e cena parada (dif. média < 1,0) — falhar
+  fechado, com fallback `full_avatar` + alerta no Telegram.
+- *Padrão 12/12 no código:* legenda 58px amarela com borda preta 8
+  e sem caixa, base y=1660; avatar 165px em (775, 1620); a cor muda
+  por nicho, o layout é o mesmo para todos. Dois bugs reais
+  achados pelos testes: o fallback sem config do `build_ass_header`
+  ainda usava Outline 16, e o default de largura útil do
+  `fit_chunk_to_two_lines` ainda era 600px (v8) em vez de 680px —
+  o cartão 4 do gato v7 caía para 50px sem necessidade.
+- *Detalhe de encode:* o avatar padrão (165px, ímpar) não codifica
+  em libx264 + yuv420p (erro 187) — o `MockAvatarAnimator` gera o
+  vídeo em 166x166 e o renderer escala de volta para 165 no
+  overlay; o avatar real (`png`/`rgba`) aceita 165 ímpar.
+
+**Rodada 2 — coerência do gancho (mesma noite, commits `505c700`,
+`88feb84`):** a 2ª tentativa do vídeo (34,1 s, 12 cenas) confirmou
+movimento (dif. 25–63 por cena) e o padrão 12/12, mas o gancho
+ainda trazia rosto aleatório e torta Watergate para a query "old
+youtube video" — o score contava qualquer palavra da query, e
+"youtube"/"video"/"old" casam com qualquer título. Correções:
+`title_match_score` só conta palavras COM ASSUNTO
+(`GENERIC_TITLE_WORDS` — video, youtube, photo, image, old, new,
+preposições...); `min_title_match_score`: 2 acertos para query
+com 3+ palavras de assunto, 1 para query curta; o gate vale no
+pick, no fallback de foto e no validador. E o prompt do roteirista
+(`zunto_scriptwriter.md`, herdado por todos os nichos) passou a
+exigir `visual_query_en` CONCRETA e pesquisável e a proibir
+conceito abstrato — o problema nascia no roteirista: a 4ª
+tentativa trouxe formulário hebraico, rosto aleatório e o Modi
+descendo do trem para "old computer screen" / "historic youtube
+screenshot". **Caso fail-closed visto ao vivo:** a 3ª tentativa
+(plano fraco do roteirista reserva, Gemini com cota esgotada)
+resolveu só 5 clipes distintos para 14 cenas e o validador
+reprovou ("Poucos clipes distintos: 5, mínimo 6") — o studio caiu
+no `full_avatar` de emergência, como desenhado.
+
+**Resultado final — prévia enviada (msg 3717):** 5ª tentativa,
+31,3 s, 11 cenas, **11/11 resolvidas, zero reuso**, movimento
+18,8–63,8 por cena, legenda rosa do nicho memes com borda preta
+sem caixa (58px, base y=1660), avatar 165px, fato verificado,
+gancho com elefantes no zoológico ("elephants zoo") e CTA final
+("Qual foi o primeiro vídeo que você viu no YouTube?").
+Enviada ao Telegram do Moacir em 12/12/2026 ~22:15 pela
+`SupervisionService` (modo supervisionado): **mensagem 3717**,
+`approval_status: awaiting_approval`, **0 publicações** — nada
+publicou em nenhuma rede. Ressalvas honestas da QA (conferir
+antes de aprovar): cena 4 mostra um besouro do San Diego Zoo (não
+o elefante da narração); cena 6 é o desenho Heffer Wolfe
+(personagem de TV, fraco mas no gênero do nicho memes); o roteiro
+diz "mais de cinquenta horas enviadas por minuto" (o número real
+é 500+/min — "mais de cinquenta" é verdade, mas subestima).
+Falso positivo conhecido: a borboleta "Question Mark" casa com
+"question mark neon" por título — só entendimento de imagem
+resolveria.
+
+**Pendente:** push da branch (sem force-push, sem merge até ele
+pedir); validação do Moacir da prévia (msg 3717). Suíte final
+após todos os commits: **643 passed, 2 skipped, 0 failed**
+(21:43 min, 12/12/2026; baseline 616 passed — +27 testes novos).
+
+## Rodada 3 — custo zero: prompts pro Flow + b-roll grátis — 13/12/2026 (em andamento, branch `feature/saas-flow-prompts-free-broll`, NÃO mergida)
+
+**Decisão do Moacir (12/12/2026 ~23:59):** "quero gastar nada com
+isso". O vídeo da msg 3717 foi rejeitado por ele: as cenas do meio
+não fazem jus ao roteiro e o número do roteiro estava errado
+("cinquenta horas" em vez de 500+). Nada de API paga do Veo.
+Duas frentes, as duas grátis:
+
+- **(A) Prompts de vídeo pro Flow:** o roteirista devolve
+  `video_prompt_en` por cena (UGC 2D selfie, fotorealista,
+  vertical 9:16, sem texto na tela) + `character_reference`
+  consistente no vídeo inteiro (`scripting/flow_prompts.py`,
+  `scripting/gemini.py`, `broll/planner.py`). O Moacir gera os
+  clipes no Flow com os créditos do Google AI Pro; o pipeline
+  aceita a pasta de clipes (`scene-00.mp4`, ...,
+  `generated_clips_dir`) e monta o vídeo com a mesma montagem.
+  Validador fail-closed por clipe (`broll/generated.py`):
+  retrato, ≥ 1 s, movimento, sem texto embutido persistente —
+  clipe ruim cai para o b-roll ou para o avatar.
+- **(B) B-roll de vídeo grátis no Pexels e no Pixabay:** provedores
+  já existiam e estão ligados na cascata (Pexels → Pixabay →
+  Wikimedia). Chaves grátis, sem cartão — só o Moacir pode criar
+  (ver `07-tokens-apis-bloqueios.md`). **Sem chaves, o código
+  funciona igual** (só o Wikimedia fica disponível) e isso é
+  registrado no QA da prévia.
+- **Guarda de fato no E2E:** a narração do teste "Me at the zoo"
+  precisa conter "500" (ou "quinhentas") e não pode conter
+  "cinquenta horas" — tentativa que viola é descartada e refeita,
+  nunca remendada à mão.
+- **QA antes do envio:** o E2E ganhou `--no-telegram` (gera o
+  vídeo + `preview.json` sem enviar) e `scripts/send_e2e_preview.py`
+  envia a prévia (texto + vídeo + prompts do Flow) só depois da
+  conferência dos quadros.
+- **Testes novos:** `tests/test_video_prompts.py` e
+  `tests/test_generated_clips.py` (21 testes).
+- **Prévia enviada (13/12/2026 ~00:40, Telegram msgs 3718–3720):**
+  vídeo "Me at the zoo" regenerado (35,33 s, 1080x1920, 10 cenas,
+  `awaiting_approval`, 0 publicações). A 1ª tentativa falhou
+  fechado (Gemini 429 com cota esgotada + Groq sem metadata); a
+  2ª passou pelo Groq — a tentativa 3 do roteiro foi REJEITADA
+  pela guarda de fato (faltava "500") e refeita. Narração com
+  "quinhentas horas por minuto" (500+), verificado (YouTube
+  Official Blog). Movimento real em todas as cenas (9,9–78,1);
+  legenda/avatar no padrão 12/12. B-roll SÓ Wikimedia (sem chaves
+  Pexels/Pixabay): gancho com logo aleatório (Mario Mazza), cena 3
+  com escultura de elefante, cena 8 com altar de museu, cenas 4 e 7
+  sem resolução (clipe reutilizado) — registrado na mensagem da
+  prévia. Os 10 prompts do Flow foram junto (msgs 3719) para ele
+  gerar os clipes no Flow. Ressalva: o LLM não devolveu
+  `character_reference` no nível do roteiro (None no preview.json)
+  — a referência está embutida no início de cada `video_prompt_en`
+  e o `compose_video_prompt` não duplica; e o `character_reference`
+  gerado ("A energetic young male mascot...") tem erro de artigo
+  ("A" em vez de "An") — corrigir no prompt ou na revisão do
+  roteiro antes de gerar em massa.
+- **Correção dos 2 defeitos dos prompts (13/12/2026, mesma branch):**
+  (1) corretor geral de artigo `a`/`an` em inglês
+  (`fix_english_articles` em `scripting/flow_prompts.py`, aplicado na
+  validação do schema e na exportação — "A energetic" vira
+  "An energetic", e o inverso também); (2) a referência do personagem
+  NÃO vai mais embutida no prompt de cada cena — vai separada, em campo
+  próprio, para colar no Flow como segunda peça (o prompt do roteirista
+  proíbe repetir a referência dentro do `video_prompt_en`; a exportação
+  tira a referência do início quando o roteirista a repete lá, e a
+  recupera do prefixo comum dos prompts quando ele não a devolve
+  separada). Prompts corrigidos do mesmo teste "Me at the zoo" em
+  `documentacao/flow-prompts-me-at-the-zoo.md` (referência "An energetic
+  young male mascot..." separada, 10 prompts limpos, verificado). A
+  regeneração ao vivo do roteiro pelo LLM não foi possível nesta sessão
+  (egress da sessão bloqueia POST p/ Gemini/Groq — `policy_denied`,
+  `proactivity_read_only_preparation`); os prompts corrigidos foram
+  regenerados do `preview.json` da prévia 3718–3720 com o código
+  corrigido, mesmo roteiro/cenas — para um roteiro novo, rodar o E2E
+  numa sessão sem o bloqueio. Suíte após a correção: **673 passed,
+  2 skipped, 0 failed** (40:02 min, 13/12/2026; baseline 643 da
+  rodada 2 — +6 testes novos desta correção).
+- **Pendente:** chaves Pexels/Pixabay (só o Moacir cria);
+  validação do Moacir da prévia (msgs 3718–3720) e decisão de
+  merge. Ver ADR 0006 e `04-esteira.md` (rodada 3).
 
 ### D1–D8 — Documentação (fase 6)
 

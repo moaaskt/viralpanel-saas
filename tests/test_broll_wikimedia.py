@@ -10,7 +10,7 @@ import urllib.request
 
 import pytest
 
-from viralpanel.broll.providers.wikimedia import WikimediaCommonsProvider
+from viralpanel.broll.providers.wikimedia import WikimediaCommonsProvider, min_title_match_score, title_match_score
 
 
 def _fake_opener_factory(payload: dict, body: bytes = b"FAKEBYTES"):
@@ -222,3 +222,48 @@ def test_search_photos_relaxes_query_when_no_results():
     provider = WikimediaCommonsProvider(opener=opener)
     photos = provider.search_photos("vintage retro computer 1950s")
     assert [p.clip_id for p in photos] == ["Retro_computer.jpg"]
+
+
+def test_title_match_score_counts_query_words_in_title():
+    """O sinal de relevância: quantas palavras COM ASSUNTO da query estão no título."""
+    assert title_match_score("File:Elephants at the zoo.jpg", "elephants zoo") == 2
+    assert title_match_score("File:Elephants at the zoo.jpg", "elephants") == 1
+    # O computador de museu do vídeo de teste: zero relação com elefantes.
+    assert title_match_score("File:BBC Micro computer museum.jpg", "elephants zoo") == 0
+    assert title_match_score("File:Trachusa ridingsii bee.jpg", "first youtube video") == 0
+    # Sem query não há o que medir; título vazio também zera.
+    assert title_match_score("File:Elephants.jpg", None) == 0
+    assert title_match_score("", "elephants zoo") == 0
+    # Case-insensitive e sem o prefixo File:.
+    assert title_match_score("File:AFRICAN ELEPHANT.jpg", "elephants") == 0
+    assert title_match_score("File:African Elephant.jpg", "elephant") == 1
+    # Palavras genéricas NÃO contam: a torta e o rosto do gancho do
+    # vídeo de teste do memes casavam só por "youtube"/"video"/"old".
+    assert title_match_score(
+        "File:Watergate_Pie,_Good_Old_Fashioned_Country_Cooking_-_YouTube_-_0-9-53.jpg",
+        "old youtube video",
+    ) == 0
+    assert title_match_score(
+        "File:Susan_Marjorie_Scott_in_the_video_'500_million_year_old_star_collision_discovered'.png",
+        "old youtube video",
+    ) == 0
+    # Falso positivo conhecido (só título entende): a borboleta
+    # "Question Mark" casa com "question mark neon" (2) — o título
+    # não distingue borboleta de letreiro neon. Limitação documentada.
+    assert title_match_score(
+        "File:Question_Mark_butterfly_on_Common_milkweed_-_DPLA_-_5220d13f9a2ef04e6ccb42fe70dbed06.jpg",
+        "question mark neon",
+    ) == 2
+
+
+def test_min_title_match_score():
+    """Mínimo de acertos por query: 2 para 3+ palavras de assunto, 1 para curta."""
+    assert min_title_match_score("question mark neon") == 2
+    assert min_title_match_score("san diego zoo") == 2
+    assert min_title_match_score("elephant trunk closeup") == 2
+    assert min_title_match_score("confused mascot") == 1
+    assert min_title_match_score("elephants") == 1
+    # Query só com palavras genéricas: mínimo 1, mas o score é sempre
+    # 0 — nada casa, a cena fica sem resolução em vez de ganhar lixo.
+    assert min_title_match_score("old youtube video") == 1
+    assert title_match_score("File:Anything video.jpg", "old youtube video") == 0

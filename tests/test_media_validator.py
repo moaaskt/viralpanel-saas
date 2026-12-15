@@ -82,9 +82,11 @@ def test_validate_avatar_asset_format(tmp_path: Path):
     assert res_valid.metrics["width"] == SafeZones9x16.AVATAR_SIZE
     assert res_valid.metrics["height"] == SafeZones9x16.AVATAR_SIZE
 
-    # 2. Avatar inválido sem canal alfa (h264 / yuv420p)
+    # 2. Avatar inválido sem canal alfa (h264 / yuv420p). 166x166 porque
+    # libx264 + yuv420p exige dimensões pares (165, o tamanho padrão,
+    # não codifica) — o que importa aqui é a ausência de alfa, não o tamanho.
     invalid_avatar = tmp_path / "avatar_opaque.mp4"
-    av_size = SafeZones9x16.AVATAR_SIZE
+    av_size = SafeZones9x16.AVATAR_SIZE + 1
     subprocess.run(
         [
             "ffmpeg",
@@ -263,7 +265,7 @@ def test_inspect_composed_avatar_transparency(tmp_path: Path):
         timestamp_sec=0.5,
     )
     assert res_ok.passed is True, f"Falha inesperada na inspeção de pixels: {res_ok.errors}"
-    # 12 pontos com a exclusão radius+12 (ringing de croma yuv420p) no avatar 262px;
+    # 12 pontos com a exclusão radius+12 (ringing de croma yuv420p) no avatar 165px;
     # o limiar fica abaixo do medido para não acoplar o teste à geometria exata.
     assert res_ok.details["distributed_points_checked"] >= 10
     assert res_ok.details["distributed_points_failed"] == 0
@@ -302,7 +304,7 @@ def test_inspect_composed_avatar_transparency(tmp_path: Path):
 
     # 3. Defeito opaco parcial localizado ENTRE os cantos (onde os 4 cantos permanecem intactos)
     # Região [box_x0+15..box_x0+39, box_y0+3..box_y0+27] cobre o ponto distribuído
-    # (box_x0+15, box_y0+3) sem tocar nenhum canto — no avatar 262px, só as tampas
+    # (box_x0+15, box_y0+3) sem tocar nenhum canto — no avatar 165px, só as tampas
     # dos cantos ficam fora de radius+12, então o defeito tem que mirar um ponto da malha.
     partial_defect_video = tmp_path / "composed_partial_defect.mp4"
     subprocess.run(

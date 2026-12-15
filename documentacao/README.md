@@ -4,7 +4,9 @@
 > **Repo:** https://github.com/moaaskt/viralpanel-saas
 > **Branch de implementação:** `feature/nichos-saas`
 > **ViralPanel original:** https://github.com/moaaskt/viralpanel — fica **intacto**, nada é alterado lá.
-> **Última atualização desta documentação:** 12/12/2026
+> **Última atualização desta documentação:** 12/12/2026 (noite — correção
+do vídeo de teste: movimento/coerência do b-roll + padrão de
+legenda/avatar 12/12, branch `fix/saas-test-video-motion-coherence`)
 
 ## Estado atual — leia isto primeiro
 
@@ -33,6 +35,15 @@ só documentação.
 - ⏳ **Decisões do dono do produto pendentes:** X1 (fonte de
   conteúdo — garimpagem de vídeos de terceiros) e o orçamento por
   vídeo do V4 (hoje padrão zero, nenhuma chamada paga acontece).
+- 🔄 **Rodada 3 — custo zero (13/12/2026, branch
+  `feature/saas-flow-prompts-free-broll`, NÃO mergida):** decisão
+  do Moacir — nada de API paga do Veo. O roteirista devolve
+  `video_prompt_en` por cena + `character_reference` para gerar
+  os clipes no Flow (Google AI Pro); o pipeline aceita a pasta de
+  clipes pré-gerados com validação fail-closed; e o b-roll de vídeo
+  grátis no Pexels/Pixabay (chaves grátis, sem elas cai para o
+  Wikimedia). Ver ADR 0006, `04-esteira.md` e
+  `10-plano-claude-estado.md` (rodada 3).
 
 Detalhe item a item em `10-plano-claude-estado.md`.
 
@@ -46,8 +57,10 @@ nicho: tema, tom da voz e cor da legenda (e, como amostra, avatar e
 legenda personalizáveis no nicho animais).
 
 O nicho **curiosidades é o Zunto** (perfil nº 1): ele reproduz exatamente
-o que já funciona hoje, com o padrão final v8 de legenda/avatar. Os
-outros 8 nichos copiam esse padrão e mudam só o que o nicho define.
+o que já funciona hoje, com o padrão de legenda/avatar do Zunto
+(12/12/2026: texto amarelo com borda preta, sem caixa, avatar 165px —
+ver `03-nichos.md` e ADR 0005). Os outros 8 nichos copiam esse padrão
+e mudam só o que o nicho define.
 
 ## Índice
 

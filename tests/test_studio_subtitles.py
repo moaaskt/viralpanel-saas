@@ -45,13 +45,13 @@ def test_subtitle_job_config_defaults(tmp_path: Path):
     assert config.min_words_per_cue == 1
     assert config.margin_l == SafeZones9x16.SUBTITLE_MARGIN_LEFT  # 40
     assert config.margin_l == 40
-    assert config.margin_r == SafeZones9x16.SUBTITLE_MARGIN_RIGHT  # 440
-    assert config.margin_r == 440
-    assert config.margin_v == SafeZones9x16.SUBTITLE_MARGIN_V  # 350
-    assert config.margin_v == 350
+    assert config.margin_r == SafeZones9x16.SUBTITLE_MARGIN_RIGHT  # 360
+    assert config.margin_r == 360
+    assert config.margin_v == SafeZones9x16.SUBTITLE_MARGIN_V  # 260
+    assert config.margin_v == 260
     assert config.resolved_font is None
-    assert config.box_padding == 16
-    assert config.font_size == ZuntoTypography.SUBTITLE_FONT_SIZE  # 44
+    assert config.box_padding == 8
+    assert config.font_size == ZuntoTypography.SUBTITLE_FONT_SIZE  # 58
     assert config.font_name == ZuntoTypography.PRIMARY_FONT  # Montserrat
     assert config.play_res_x == 1080
     assert config.play_res_y == 1920
@@ -59,7 +59,7 @@ def test_subtitle_job_config_defaults(tmp_path: Path):
 
 
 def test_ass_header_zunto_style():
-    """Valida que o cabeçalho ASS possui BorderStyle=3, margens (40,440,350) e cores do padrão v8 da abelha (texto branco #FFFFFF, destaque amarelo #FFD400, caixa preta sólida, alinhado à esquerda)."""
+    """Valida que o cabeçalho ASS possui BorderStyle=1, margens (40,360,260) e cores do padrão do Zunto (12/12): texto todo na cor do nicho (amarelo #FFD400), borda preta 8, sem caixa, alinhado à direita junto do avatar."""
     header = build_ass_header()
 
     assert "PlayResX: 1080" in header
@@ -67,34 +67,34 @@ def test_ass_header_zunto_style():
     assert "[V4+ Styles]" in header
 
     # Cores esperadas convertidas de branding.py
-    expected_primary = hex_to_ass_color(ZuntoPalette.PURE_WHITE)       # &H00FFFFFF&
+    expected_primary = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)  # &H0000D4FF&
     expected_secondary = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)  # &H0000D4FF&
-    expected_box = hex_to_ass_color(ZuntoPalette.PURE_BLACK, alpha_hex="00")  # &H00000000&
+    expected_outline = hex_to_ass_color(ZuntoPalette.PURE_BLACK)  # &H00000000&
 
-    assert expected_primary == "&H00FFFFFF&"
+    assert expected_primary == "&H0000D4FF&"
     assert expected_secondary == "&H0000D4FF&"
-    assert expected_box == "&H00000000&"
+    assert expected_outline == "&H00000000&"
 
     # Verificar linha Style
     style_lines = [line for line in header.splitlines() if line.startswith("Style: Default")]
     assert len(style_lines) == 1
     style = style_lines[0]
 
-    # Style: Default,Montserrat,44,&H00FFFFFF&,&H0000D4FF&,&H00000000&,&H00000000&,-1,0,0,0,100,100,0,0,3,16,0,1,40,440,350,1
+    # Style: Default,Montserrat,58,&H0000D4FF&,&H0000D4FF&,&H00000000&,&H00000000&,-1,0,0,0,100,100,0,0,1,8,0,3,40,360,260,1
     tokens = style.replace("Style: ", "").split(",")
     assert tokens[0] == "Default"
-    assert tokens[2] == "44"
+    assert tokens[2] == "58"
     assert tokens[3] == expected_primary
     assert tokens[4] == expected_secondary
-    assert tokens[5] == expected_box
-    assert tokens[6] == expected_box
-    assert tokens[15] == "3"  # BorderStyle=3 (caixa opaca)
-    assert tokens[16] == "16"  # Outline=16 (padding)
+    assert tokens[5] == expected_outline
+    assert tokens[6] == expected_outline
+    assert tokens[15] == "1"  # BorderStyle=1 (borda, sem caixa)
+    assert tokens[16] == "8"  # Outline=8 (borda preta)
     assert tokens[17] == "0"  # Shadow=0
-    assert tokens[18] == "1"  # Alignment=1 (Bottom-left)
+    assert tokens[18] == "3"  # Alignment=3 (Bottom-right, junto do avatar)
     assert tokens[19] == "40"  # MarginL=40
-    assert tokens[20] == "440"  # MarginR=440
-    assert tokens[21] == "350"  # MarginV=350
+    assert tokens[20] == "360"  # MarginR=360
+    assert tokens[21] == "260"  # MarginV=260
 
 
 def test_generate_subtitles_tracer_end_to_end(tmp_path: Path):
@@ -117,10 +117,10 @@ def test_generate_subtitles_tracer_end_to_end(tmp_path: Path):
     assert "[V4+ Styles]" in content
     assert "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV" in content
     assert (
-        f",3,16,0,1,{SafeZones9x16.SUBTITLE_MARGIN_LEFT},"
+        f",1,8,0,3,{SafeZones9x16.SUBTITLE_MARGIN_LEFT},"
         f"{SafeZones9x16.SUBTITLE_MARGIN_RIGHT},{SafeZones9x16.SUBTITLE_MARGIN_V},1"
     ) in content
-    assert ",3,16,0,1,40,440,350,1" in content
+    assert ",1,8,0,3,40,360,260,1" in content
     assert "Dialogue: 0," in content
 
 
@@ -285,7 +285,12 @@ def test_select_highlight_word_heuristics():
 
 
 def test_format_ass_dialogue_line_highlight_and_explicit_closure():
-    """Valida destaque amarelo sobre base branca com fechamento compulsório em branco."""
+    """Padrão do Zunto (12/12): texto uniforme na cor do nicho, sem tags de cor.
+
+    Com base e destaque iguais (o caso de produção), a linha sai em texto
+    puro. O caminho de duas cores (legado) continua fechando o destaque
+    com a cor base, sem vazar para as palavras seguintes.
+    """
     cue = SubtitleCue(
         start=1.25,
         end=3.50,
@@ -295,14 +300,23 @@ def test_format_ass_dialogue_line_highlight_and_explicit_closure():
     line = format_ass_dialogue_line(cue)
 
     assert line.startswith("Dialogue: 0,0:00:01.25,0:00:03.50,Default,,0,0,0,,")
-    # Tag amarela de destaque sobre base branca
-    assert r"{\c&H0000D4FF&}Pare{\c&H00FFFFFF&}" in line
-    # Sem vazamento para as palavras seguintes
-    assert line.endswith(r"{\c&H0000D4FF&}Pare{\c&H00FFFFFF&} de procrastinar agora.")
+    # Texto puro, sem tags de cor (todo o texto na cor do nicho)
+    assert r"\c" not in line
+    assert line.endswith("Pare de procrastinar agora.")
+
+    # Caminho legado de duas cores: destaque amarelo sobre base branca,
+    # com fechamento compulsório na cor base (sem vazamento).
+    line_two_colors = format_ass_dialogue_line(
+        cue, highlight_color="#FFD400", base_color="#FFFFFF"
+    )
+    assert r"{\c&H0000D4FF&}Pare{\c&H00FFFFFF&}" in line_two_colors
+    assert line_two_colors.endswith(
+        r"{\c&H0000D4FF&}Pare{\c&H00FFFFFF&} de procrastinar agora."
+    )
 
 
 def test_no_style_leakage_between_cues_and_words(tmp_path: Path):
-    """Valida que toda abertura de cor tem fechamento imediato para evitar style leakage."""
+    """Valida que não há tags de cor sem fechamento (e que o padrão atual nem usa tags)."""
     cues = [
         SubtitleCue(start=0.0, end=2.0, text="FOCO absoluto no objetivo."),
         SubtitleCue(start=2.0, end=4.0, text="Execute sem desculpas hoje."),
@@ -316,15 +330,19 @@ def test_no_style_leakage_between_cues_and_words(tmp_path: Path):
 
     for line in dialogue_lines:
         text_part = line.split(",,", 1)[1]
-        # Quantidade de aberturas de amarelo deve ser igual a fechamentos em branco
-        yellow_opens = text_part.count(r"{\c&H0000D4FF&}")
-        white_closes = text_part.count(r"{\c&H00FFFFFF&}")
-        assert yellow_opens == white_closes, f"Style leakage detectado na linha: {line}"
-        if yellow_opens > 0:
-            # Fechamento deve ocorrer antes de qualquer palavra subsequente
-            pos_yellow = text_part.find(r"{\c&H0000D4FF&}")
-            pos_white = text_part.find(r"{\c&H00FFFFFF&}")
-            assert pos_white > pos_yellow
+        # Padrão 12/12: texto puro, nenhuma tag de cor
+        assert r"\c" not in text_part
+
+    # Caminho legado de duas cores: aberturas == fechamentos, sem vazamento.
+    cue = SubtitleCue(start=0.0, end=2.0, text="FOCO absoluto no objetivo.")
+    line = format_ass_dialogue_line(cue, highlight_color="#FFD400", base_color="#FFFFFF")
+    text_part = line.split(",,", 1)[1]
+    yellow_opens = text_part.count(r"{\c&H0000D4FF&}")
+    white_closes = text_part.count(r"{\c&H00FFFFFF&}")
+    assert yellow_opens == white_closes == 1, f"Style leakage detectado na linha: {line}"
+    pos_yellow = text_part.find(r"{\c&H0000D4FF&}")
+    pos_white = text_part.find(r"{\c&H00FFFFFF&}")
+    assert pos_white > pos_yellow
 
 
 def test_align_words_with_timestamps_handles_punctuation_and_numbers():
@@ -570,8 +588,10 @@ def test_generate_subtitles_with_word_timestamps_produces_karaoke_events(tmp_pat
     yellow = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)
     white = hex_to_ass_color(ZuntoPalette.PURE_WHITE)
     for line in dialogues:
-        assert line.count(f"\\c{white}") == 1
-        assert line.count(f"\\c{yellow}") == 1
+        # Padrão 12/12: texto todo na cor do nicho — a palavra ativa abre
+        # com amarelo e fecha com amarelo (base); zero branco.
+        assert line.count(f"\\c{white}") == 0
+        assert line.count(f"\\c{yellow}") == 2
         assert r"\k" not in line and r"\kf" not in line
 
 
@@ -700,9 +720,9 @@ def test_subtitle_service_wiring_and_sidecar_validation(tmp_path: Path):
 
 
 def test_ass_header_contains_expected_margins():
-    """Valida que build_ass_header emite Alignment=1, MarginL=40, MarginR=440, MarginV=350."""
+    """Valida que build_ass_header emite Alignment=3, MarginL=40, MarginR=360, MarginV=260."""
     header = build_ass_header()
-    assert ",1,40,440,350,1" in header
+    assert ",3,40,360,260,1" in header
 
 
 def test_subtitle_job_config_custom_margins(tmp_path: Path):
@@ -718,7 +738,8 @@ def test_subtitle_job_config_custom_margins(tmp_path: Path):
     )
     generate_subtitles(config)
     content = out.read_text(encoding="utf-8")
-    assert ",1,96,440,435,1" in content
+    # Alignment=3 + margens customizadas (96, 440, 435).
+    assert ",3,96,440,435,1" in content
 
 
 def test_build_ass_header_derives_font_name_from_resolved_font(tmp_path: Path):
@@ -837,10 +858,10 @@ def test_shark_script_reflow_enforces_max_two_lines_at_default_font_size(tmp_pat
         text_part = line.split(",", 9)[9]
         assert text_part.count("\\N") <= 1, f"Mais de 2 linhas em evento ASS: {text_part}"
         assert "\\fs" not in text_part, f"Reflow deveria resolver sem reduzir fonte no roteiro do tubarão: {text_part}"
-        assert text_part.count(f"\\c{white}") == 1
-        assert text_part.count(f"\\c{yellow}") == 1
+        assert text_part.count(f"\\c{white}") == 0
+        assert text_part.count(f"\\c{yellow}") == 2
         assert "\\k" not in text_part and "\\kf" not in text_part
-        m = re.search(rf"\{{\\c{re.escape(yellow)}\}}([^\{{\}}]+)\{{\\c{re.escape(white)}\}}", text_part)
+        m = re.search(rf"\{{\\c{re.escape(yellow)}\}}([^\{{\}}]+)\{{\\c{re.escape(yellow)}\}}", text_part)
         assert m is not None
         highlighted_sequence.append(m.group(1))
 
@@ -922,13 +943,13 @@ def test_extreme_long_word_triggers_controlled_font_size_fallback_without_trunca
 
 
 def test_format_ass_dialogue_line_handles_newline_break_before_highlight_selection():
-    """Trata \\N como separador antes de select_highlight_word e destaca palavra iniciada em N após \\N sem vazamento."""
+    """Trata \\N como separador antes de select_highlight_word e destaca palavra iniciada em N após \\N sem vazamento (caminho legado de duas cores)."""
     cue = SubtitleCue(
         start=0.0,
         end=2.0,
         text="E um\\NNada simples.",
     )
-    line = format_ass_dialogue_line(cue)
+    line = format_ass_dialogue_line(cue, highlight_color="#FFD400", base_color="#FFFFFF")
     text_part = line.split(",", 9)[9]
 
     yellow = hex_to_ass_color(ZuntoPalette.MASTER_YELLOW)
@@ -943,19 +964,18 @@ def test_format_ass_dialogue_line_handles_newline_break_before_highlight_selecti
         text="Palavra\\Nextrema",
         font_size_override=52,
     )
-    line_fs = format_ass_dialogue_line(cue_fs)
+    line_fs = format_ass_dialogue_line(cue_fs, highlight_color="#FFD400", base_color="#FFFFFF")
     text_fs = line_fs.split(",", 9)[9]
     assert text_fs.startswith("{\\fs52}")
     assert "\\N" in text_fs
     assert text_fs.count(f"\\c{white}") == 1
     assert text_fs.count(f"\\c{yellow}") == 1
 
-
-
-
-
-
-
+    # Padrão 12/12: com base e destaque iguais, a mesma quebra sai em
+    # texto puro, sem tags de cor.
+    line_plain = format_ass_dialogue_line(cue)
+    assert r"\c" not in line_plain
+    assert line_plain.split(",", 9)[9] == "E um\\NNada simples."
 
 
 def test_add_overlay_events_inserts_hook_and_cta():
@@ -998,41 +1018,41 @@ def test_add_overlay_events_cta_clamped_for_short_videos():
     assert "Dialogue: 0,0:00:00.00,0:00:02.00,Overlay," in augmented
 
 
-def test_bee_v8_cards_fit_two_lines_at_44px_with_system_defaults(tmp_path: Path):
-    """Regressão do padrão v8 da abelha (11/12): os 8 cartões aprovados cabem
-    em no máximo 2 linhas a 44px com os defaults do sistema (caixa 600px),
-    sem redução de fonte — inclusive o cartão 2, que a 46px não cabia."""
+def test_cat_v7_cards_fit_two_lines_at_58px_with_system_defaults(tmp_path: Path):
+    """Regressão do padrão do Zunto (12/12, gato v7): os 8 cartões aprovados
+    cabem em no máximo 2 linhas a 58px com os defaults do sistema (caixa
+    680px), sem redução de fonte — inclusive o cartão 4, que a 60px não cabe."""
     from viralpanel.studio.subtitles import _is_forbidden_break  # noqa: F401  (garante import do módulo)
 
     resolved = resolve_typography_font()
     measurer = FontWidthMeasurer(font_path=resolved.font_path)
     cards = [
-        "Você sabia que uma abelha pode reconhecer o seu rosto?",
-        "Cientistas de Cambridge provaram isso usando água com açúcar",
-        "Eles mostraram várias imagens de pessoas para os insetos",
-        "A abelha junta linhas e pontos para memorizar a imagem",
-        "Elas acertaram o rosto em mais de oitenta por cento dos testes",
-        "O mais incrível é que lembravam da pessoa dois dias depois",
-        "É surreal pensar no poder da memória de uma abelha",
-        "E você reconheceria a mesma abelha se visse ela de novo?",
+        "Seu gato não sente gosto doce!",
+        "Pode colocar bolo sorvete o que for",
+        "pra ele não tem gosto de doce nenhum",
+        "Isso porque o gato nasceu sem o receptor do doce na língua",
+        "É um defeito no DNA dele de nascença",
+        "Por isso ele ignora seu bolo",
+        "e fica maluco com um pedacinho de frango",
+        "Seu gato já te surpreendeu assim?",
     ]
-    assert ZuntoTypography.SUBTITLE_FONT_SIZE == 44
+    assert ZuntoTypography.SUBTITLE_FONT_SIZE == 58
     assert ZuntoTypography.SUBTITLE_MAX_LINES == 2
     for card in cards:
         words = card.split()
         breaks, eff_fs = fit_chunk_to_two_lines(words, measurer)
-        assert eff_fs == 44, f"Cartão {card!r} caiu para {eff_fs}px"
+        assert eff_fs == 58, f"Cartão {card!r} caiu para {eff_fs}px"
         n_lines = 1 if breaks is None else len(breaks) + 1
         assert n_lines <= 2, f"Cartão {card!r} com {n_lines} linhas"
 
-    # Fronteira 44px/46px do cartão 2 (medida no render libass): cabe a 44px,
-    # não cabe a 46px na caixa de 600px.
-    card2 = cards[1].split()
+    # Fronteira 58px/60px do cartão 4 (o mais longo): cabe a 58px,
+    # não cabe a 60px na caixa de 680px.
+    card4 = cards[3].split()
     usable = (SafeZones9x16.WIDTH - SafeZones9x16.SUBTITLE_MARGIN_LEFT
               - SafeZones9x16.SUBTITLE_MARGIN_RIGHT) * 1.0
-    assert usable == 600.0
-    assert find_balanced_n_line_split(card2, measurer, 44, usable, max_lines=2) is not None
-    assert find_balanced_n_line_split(card2, measurer, 46, usable, max_lines=2) is None
+    assert usable == 680.0
+    assert find_balanced_n_line_split(card4, measurer, 58, usable, max_lines=2) is not None
+    assert find_balanced_n_line_split(card4, measurer, 60, usable, max_lines=2) is None
 
 
 def test_line_split_never_breaks_number_and_unit(tmp_path: Path):

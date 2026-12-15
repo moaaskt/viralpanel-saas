@@ -3,17 +3,20 @@
 # Cada nicho altera (decisão do Moacir, 11/12/2026 — ampliada no mesmo dia):
 #   tema           — o que a garimpagem busca (tópicos, hashtags, buscas)
 #   tom_da_voz     — o tom da narração/roteiro daquele nicho
-#   cor_da_legenda — a cor de destaque da legenda (palavra-chave), em hexadecimal
+#   cor_da_legenda — a cor da legenda (todo o texto), em hexadecimal
 #   avatar         — imagem, tamanho, posição, cor e largura da borda
 #   legenda        — fonte, tamanho, cor do texto, cor de fundo e posição
 #
-# Tudo o que o nicho não define usa o padrão v8 do Zunto como fallback
-# (avatar 262px embaixo à direita, borda 6px #FFD400; legenda Montserrat Bold
-# 44px, texto branco, fundo preto, embaixo à esquerda, base y=1570).
+# Tudo o que o nicho não define usa o padrão do Zunto como fallback
+# (avatar 165px embaixo à direita, borda 6px #FFD400; legenda Montserrat Bold
+# 58px, texto na cor do nicho, borda preta 8, sem caixa, alinhada à direita
+# junto do avatar, base y=1660).
 # O nicho "curiosidades" É o Zunto (perfil nº 1): tema, tom e cor dele
 # reproduzem exatamente o que já funciona hoje. O nicho "animais" é a
 # AMOSTRA da personalização de avatar e legenda: borda do avatar e
-# palavra-chave em laranja #FB923C, mesmo layout v8.
+# legenda em laranja #FB923C, mesmo layout do padrão 12/12.
+# (cor_texto/cor_fundo da legenda são legado do v8 e não afetam o render:
+# a cor do texto é sempre cor_da_legenda.)
 nichos:
   - id: curiosidades
     display_name: "Curiosidades"
@@ -52,16 +55,17 @@ nichos:
     cor_da_legenda: "#FB923C"
     # AMOSTRA da personalização de avatar e legenda (11/12/2026): o avatar
     # continua o do Zunto, mas com a borda na cor do nicho (laranja); a
-    # legenda mantém o layout v8 (44px, caixa preta, embaixo à esquerda).
+    # legenda mantém o layout do padrão 12/12 (58px, sem caixa, junto do
+    # avatar) na cor do nicho.
     avatar:
       imagem: null
-      tamanho: 262
+      tamanho: 165
       posicao: inferior-direita
       borda_cor: "#FB923C"
       borda_largura: 6
     legenda:
       fonte: Montserrat
-      tamanho: 44
+      tamanho: 58
       cor_texto: "#FFFFFF"
       cor_fundo: "#000000"
       posicao: inferior-esquerda

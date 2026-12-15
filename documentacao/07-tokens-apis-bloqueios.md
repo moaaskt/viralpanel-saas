@@ -27,6 +27,29 @@ Ver `.env.example` (sem valores): `GEMINI_API_KEY`,
 `openai/gpt-oss-120b`, o substituto recomendado pela Groq — verificado
 ao vivo em 12/12/2026 (HTTP 200). Ver ADR 0004.
 
+**Chaves grátis de b-roll — Pexels e Pixabay (custo zero,
+13/12/2026):** o b-roll de vídeo vem da cascata Pexels → Pixabay →
+Wikimedia. As chaves são **gratuitas, sem cartão**, e só o Moacir
+pode criar (conta free em cada site, ~2 minutos cada):
+
+- **Pexels:** criar conta free em `https://www.pexels.com` →
+  `https://www.pexels.com/api` → solicitar a chave (emitida na
+  hora). Limite free: 200 requisições/hora, 20.000/mês. A chave vai
+  no header `Authorization` (o código já faz isso). Env:
+  `PEXELS_API_KEY`.
+- **Pixabay:** criar conta free em `https://pixabay.com` →
+  `https://pixabay.com/api/docs` → a chave aparece na própria
+  página de docs quando logado. Limite free: 100 requisições/60 s,
+  resultados em cache de 24 h. A chave vai como parâmetro `key`
+  (o código já faz isso). Env: `PIXABAY_API_KEY`.
+
+**Sem as chaves, o sistema funciona igual** — os provedores
+reportam `available=False` e a cascata usa só o Wikimedia Commons
+(sem chave, licença livre). Isso é registrado no QA de cada prévia
+de teste (provedores disponíveis vs configurados no
+`preview.json`). Nunca inventar chave nem colar chave em chat/doc/
+git — as chaves vivem no `.env` (ver o aviso no topo desta página).
+
 **Fonte de conteúdo (fase 5, 12/12/2026, ADR 0001 — decisão do
 Moacir):** o vídeo garimpado é só sinal de tema/estrutura; o vídeo
 final é original (roteiro novo + banco licenciado Pexels/Pixabay/

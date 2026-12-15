@@ -19,19 +19,18 @@ from viralpanel.branding import (
 
 logger = logging.getLogger(__name__)
 
-# Alpha ASS da caixa de legenda (padrão v8 da abelha): fundo preto #000000
-# SÓLIDO, sem transparência (0x00). No formato ASS, 00 = opaco e FF = transparente.
+# Alpha ASS da caixa do overlay de gancho/CTA (opt-in, não usado no caminho
+# padrão): fundo preto #000000 SÓLIDO, sem transparência (0x00). No formato
+# ASS, 00 = opaco e FF = transparente.
 _SUBTITLE_BOX_ALPHA_HEX: Final[str] = "00"
 
 # Fatores horizontais para cálculo determinístico de largura de linha ASS (hmtx + cmap + unitsPerEm)
 _ASS_HORIZONTAL_SCALE_FACTOR: Final[float] = 0.72
-# PADRÃO v8 DA ABELHA: a largura útil é a largura CHEIA da caixa (600px),
+# PADRÃO DO ZUNTO (12/12): a largura útil é a largura CHEIA da caixa (680px),
 # sem fator de segurança adicional. O medidor já superestima o libass real
-# em ~13% (medido no render: cartão 2 da abelha estimado em 579,5px, caixa
-# real 546px de largura) — essa superestimação É a margem. Com o fator 0,94
-# antigo o cartão 2 não cabia a 44px e caía para 42px, divergindo do vídeo
-# v8 aprovado (44px uniforme); com 1,0 a fronteira reproduz o aprovado:
-# cabe a 44px e não cabe a 46px (melhor divisão estimada em 605,8px > 600px).
+# em ~13% (medido no render) — essa superestimação É a margem. Com o fator
+# 0,94 antigo o cartão não cabia a 58px e caía de fonte, divergindo do vídeo
+# aprovado (58px uniforme); com 1,0 a fronteira reproduz o aprovado.
 _SUBTITLE_USABLE_WIDTH_SAFETY_FACTOR: Final[float] = 1.0
 _EMERGENCY_MIN_FONT_SIZE: Final[int] = 42
 _NARROW_FALLBACK_CHARS: Final[frozenset[str]] = frozenset(" iIljtfr.,;:'\"!|()-")
@@ -345,15 +344,26 @@ def fit_chunk_to_two_lines(
     measurer: FontWidthMeasurer,
     base_font_size: int = ZuntoTypography.SUBTITLE_FONT_SIZE,
     min_font_size: int = ZuntoTypography.SUBTITLE_MIN_FONT_SIZE,
-    usable_width_px: float = 600.0,
+    usable_width_px: float | None = None,
     max_lines: int = ZuntoTypography.SUBTITLE_MAX_LINES,
 ) -> tuple[tuple[int, ...] | None, int]:
-    """Garante enquadramento em no máximo ``max_lines`` linhas (padrão v8 da
-    abelha: 2): prioriza fonte padrão e usa redução controlada apenas em fallback.
+    """Garante enquadramento em no máximo ``max_lines`` linhas (padrão do
+    Zunto, 12/12: 2): prioriza fonte padrão e usa redução controlada apenas
+    em fallback.
+
+    Sem ``usable_width_px``, usa a largura útil do padrão atual
+    (1080 - MarginL 40 - MarginR 360 = 680px). O default antigo (600px,
+    v8) fazia o cartão 4 do gato v7 cair para 50px sem necessidade.
 
     Retorna (quebras, fonte): ``quebras`` é None quando cabe em 1 linha, ou a
     tupla de índices de quebra. O nome histórico é mantido por compatibilidade.
     """
+    if usable_width_px is None:
+        usable_width_px = float(
+            SafeZones9x16.WIDTH
+            - SafeZones9x16.SUBTITLE_MARGIN_LEFT
+            - SafeZones9x16.SUBTITLE_MARGIN_RIGHT
+        )
     if not words:
         return None, base_font_size
 
@@ -711,19 +721,20 @@ class SubtitleJobConfig:
     margin_l: int = SafeZones9x16.SUBTITLE_MARGIN_LEFT
     margin_r: int = SafeZones9x16.SUBTITLE_MARGIN_RIGHT
     margin_v: int = SafeZones9x16.SUBTITLE_MARGIN_V
-    box_padding: int = 16  # Outline no BorderStyle=3
-    font_size: int = ZuntoTypography.SUBTITLE_FONT_SIZE  # 44
+    box_padding: int = 8  # Outline (borda preta) no BorderStyle=1; sem caixa
+    font_size: int = ZuntoTypography.SUBTITLE_FONT_SIZE  # 58
     font_name: str = ZuntoTypography.PRIMARY_FONT  # Montserrat
     fallback_font: str = ZuntoTypography.FALLBACK_FONT  # DejaVu Sans
     resolved_font: ResolvedFont | None = None
     timing_mode: str = "proportional_character_estimate"
     word_timestamps: list[dict] | None = None
-    # Cor de destaque da legenda (palavra-chave). Padrão v8 do Zunto: #FFD400.
+    # Cor da legenda (todo o texto). Padrão do Zunto: #FFD400.
     # No SaaS, vem do nicho escolhido (config/niches.yaml, cor_da_legenda).
     highlight_color: str = "#FFD400"
-    # Cores do texto e da caixa da legenda (B2, por nicho). Padrão v8:
-    # texto branco #FFFFFF, caixa preta #000000.
-    text_color: str = "#FFFFFF"
+    # Cor do texto da legenda — no padrão 12/12 é a cor do nicho
+    # (``highlight_color``); ``background_color`` é legado do v8 (caixa
+    # preta) e não afeta mais o render, porque não há caixa.
+    text_color: str = "#FFD400"
     background_color: str = "#000000"
 
     def __post_init__(self) -> None:
@@ -738,7 +749,7 @@ def build_ass_header(config: SubtitleJobConfig | None = None) -> str:
     margin_l = config.margin_l if config else SafeZones9x16.SUBTITLE_MARGIN_LEFT
     margin_r = config.margin_r if config else SafeZones9x16.SUBTITLE_MARGIN_RIGHT
     margin_v = config.margin_v if config else SafeZones9x16.SUBTITLE_MARGIN_V
-    box_padding = config.box_padding if config else 16
+    box_padding = config.box_padding if config else 8  # borda preta 8 (12/12)
     font_size = config.font_size if config else ZuntoTypography.SUBTITLE_FONT_SIZE
 
     resolved = (
@@ -748,21 +759,21 @@ def build_ass_header(config: SubtitleJobConfig | None = None) -> str:
     )
     font_name = resolved.font_name
 
-    # PADRÃO v8 DA ABELHA (11/12): texto base BRANCO #FFFFFF,
-    # palavra de destaque na cor do nicho (#FFD400 no Zunto), caixa preta #000000 SÓLIDA
-    # (sem transparência), sem sombra e sem contorno extra, alinhada à esquerda.
-    # B2: texto e caixa vêm do nicho (NicheLegenda); sem nicho, valem os v8.
-    text_hex = config.text_color if config else ZuntoPalette.PURE_WHITE
-    bg_hex = config.background_color if config else ZuntoPalette.PURE_BLACK
-    primary_color = hex_to_ass_color(text_hex)           # &H00FFFFFF&
-    box_color = hex_to_ass_color(bg_hex, alpha_hex=_SUBTITLE_BOX_ALPHA_HEX)  # &H00000000&
+    # PADRÃO DO ZUNTO (12/12, gato v7 — substitui o v8 da abelha): texto
+    # TODO na cor do nicho (#FFD400 no Zunto), borda preta 8, SEM caixa
+    # preta (BorderStyle=1), sem sombra, alinhado à direita junto do
+    # avatar (Alignment=3, MarginR 360, base y=1660). B2: texto e cor vêm
+    # do nicho (NicheLegenda/cor_da_legenda); sem nicho, valem os padrões.
+    text_hex = config.text_color if config else ZuntoPalette.MASTER_YELLOW
     highlight_hex = config.highlight_color if config else ZuntoPalette.MASTER_YELLOW
-    secondary_color = hex_to_ass_color(highlight_hex)      # cor de destaque do nicho
+    primary_color = hex_to_ass_color(text_hex)           # cor do nicho
+    outline_color = hex_to_ass_color(ZuntoPalette.PURE_BLACK)  # borda preta 8
+    secondary_color = hex_to_ass_color(highlight_hex)      # cor do nicho
 
     style_line = (
         f"Style: Default,{font_name},{font_size},"
-        f"{primary_color},{secondary_color},{box_color},{box_color},"
-        f"-1,0,0,0,100,100,0,0,3,{box_padding},0,1,{margin_l},{margin_r},{margin_v},1"
+        f"{primary_color},{secondary_color},{outline_color},{outline_color},"
+        f"-1,0,0,0,100,100,0,0,1,{box_padding},0,3,{margin_l},{margin_r},{margin_v},1"
     )
 
     return f"""[Script Info]
@@ -815,16 +826,19 @@ def generate_word_karaoke_dialogue_events(
 ) -> list[str]:
     """Gera eventos Dialogue sequenciais por palavra ativa no estilo ZUNTO! Word Highlight.
 
-    PADRÃO v8 DA ABELHA (11/12): texto base BRANCO #FFFFFF e
-    apenas a palavra ativa em AMARELO #FFD400 (o inverso do layout anterior).
+    PADRÃO DO ZUNTO (12/12): todo o texto na cor do nicho — a palavra ativa
+    continua sendo reemitida por evento (timing palavra a palavra), mas sem
+    distinção de cor: o chamador passa a cor do nicho nos dois parâmetros
+    (``yellow_ass_color`` e ``white_ass_color``). Os nomes dos parâmetros
+    são legado do v8 (amarelo sobre branco) e mantidos por compatibilidade.
 
     Invariantes:
-    1. Exclusividade estrita: apenas a palavra ativa recebe o amarelo, e as
-       demais permanecem/retornam ao branco base (sem tags \\k/\\kf).
+    1. Exclusividade estrita: apenas a palavra ativa recebe a cor de
+       destaque, e as demais permanecem/retornam à cor base (sem tags \\k/\\kf).
     2. Piso visual de 50ms sem sobreposição (end_i <= start_{i+1}) e sem propagar drift
        cumulativo; a sincronização acústica real prevalece se a janela < 50ms.
     3. Pausas intra-bloco curtas (<= 120ms) estendem a palavra ativa; pausas longas
-       (> 120ms) emitem evento neutro contíguo todo branco (cor base) mantendo a caixa preta ativa.
+       (> 120ms) emitem evento neutro contíguo na cor base.
     4. Contiguidade inteira em centésimos: event[k].end_cs == event[k+1].start_cs.
     """
     if not cue_words:
@@ -927,32 +941,47 @@ def select_highlight_word(words: list[str]) -> str | None:
     return max(valid, key=len) if valid else None
 
 
-def format_ass_dialogue_line(cue: SubtitleCue, highlight_color: str | None = None) -> str:
-    """Formata a linha Dialogue com escape blindado, tratamento seguro de \\N e destaque na cor do nicho sobre base branca com fechamento explícito."""
+def format_ass_dialogue_line(
+    cue: SubtitleCue,
+    highlight_color: str | None = None,
+    base_color: str | None = None,
+) -> str:
+    """Formata a linha Dialogue com escape blindado e tratamento seguro de \\N.
+
+    Padrão do Zunto (12/12): todo o texto na cor do nicho — quando a cor
+    base é igual à de destaque (o caso de produção), a linha sai em texto
+    puro, sem tags \\c (como o .ass do gato v7). O destaque de uma palavra
+    numa cor diferente só acontece quando base e destaque diferem
+    (compatibilidade com o layout antigo); nesse caso o fechamento usa a
+    cor base e nunca vaza para as palavras seguintes.
+    """
     sanitized = sanitize_ass_text(cue.text)
     start_str = _format_ass_timestamp(cue.start)
     end_str = _format_ass_timestamp(cue.end)
 
-    yellow_ass = hex_to_ass_color(highlight_color or ZuntoPalette.MASTER_YELLOW)
-    white_ass = hex_to_ass_color(ZuntoPalette.PURE_WHITE)      # &H00FFFFFF&
-
-    # Trata \\N como separador de palavras antes de select_highlight_word para evitar aglutinação
-    words_for_highlight = [w for w in sanitized.replace("\\N", " ").split() if w]
-    highlight = cue.highlight_word or select_highlight_word(words_for_highlight)
-
-    if highlight:
-        pattern = re.compile(rf"\b({re.escape(highlight)})\b", re.IGNORECASE)
-        ass_lines = sanitized.split("\\N")
-        replaced = False
-        formatted_lines: list[str] = []
-        for seg in ass_lines:
-            if not replaced and pattern.search(seg):
-                seg = pattern.sub(rf"{{\\c{yellow_ass}}}\1{{\\c{white_ass}}}", seg, count=1)
-                replaced = True
-            formatted_lines.append(seg)
-        formatted_text = "\\N".join(formatted_lines)
-    else:
+    highlight_hex = highlight_color or ZuntoPalette.MASTER_YELLOW
+    base_hex = base_color or highlight_hex
+    if highlight_hex.lower() == base_hex.lower():
         formatted_text = sanitized
+    else:
+        highlight_ass = hex_to_ass_color(highlight_hex)
+        base_ass = hex_to_ass_color(base_hex)
+        # Trata \\N como separador de palavras antes de select_highlight_word para evitar aglutinação
+        words_for_highlight = [w for w in sanitized.replace("\\N", " ").split() if w]
+        highlight = cue.highlight_word or select_highlight_word(words_for_highlight)
+        if highlight:
+            pattern = re.compile(rf"\b({re.escape(highlight)})\b", re.IGNORECASE)
+            ass_lines = sanitized.split("\\N")
+            replaced = False
+            formatted_lines: list[str] = []
+            for seg in ass_lines:
+                if not replaced and pattern.search(seg):
+                    seg = pattern.sub(rf"{{\\c{highlight_ass}}}\1{{\\c{base_ass}}}", seg, count=1)
+                    replaced = True
+                formatted_lines.append(seg)
+            formatted_text = "\\N".join(formatted_lines)
+        else:
+            formatted_text = sanitized
 
     if cue.font_size_override is not None:
         formatted_text = f"{{\\fs{int(cue.font_size_override)}}}{formatted_text}"
@@ -1194,12 +1223,16 @@ def write_ass_subtitles(
 ) -> Path:
     """Grava arquivo ASS v4+ estruturado segundo o branding ZUNTO!."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    # Padrão 12/12: o texto é TODO na cor do nicho — text_color acompanha
+    # highlight_color; sem cor explícita, vale o amarelo do Zunto.
+    niche_color = highlight_color or ZuntoPalette.MASTER_YELLOW
     header = build_ass_header(
         SubtitleJobConfig(
             script_text="",
             total_duration=0.0,
             output_path=output_path,
-            highlight_color=highlight_color or ZuntoPalette.MASTER_YELLOW,
+            highlight_color=niche_color,
+            text_color=niche_color,
         )
         if highlight_color
         else None
@@ -1241,8 +1274,10 @@ def generate_subtitles(config: SubtitleJobConfig) -> Path:
             font_size=config.font_size,
             measurer=measurer,
         )
-        yellow_ass = hex_to_ass_color(config.highlight_color)
-        white_ass = hex_to_ass_color(ZuntoPalette.PURE_WHITE)
+        # Padrão do Zunto (12/12): todo o texto na cor do nicho — a palavra
+        # ativa NÃO muda de cor; os dois parâmetros recebem a cor do nicho
+        # e o karaokê vira só timing palavra a palavra, sem destaque.
+        niche_ass = hex_to_ass_color(config.highlight_color)
 
         word_offset = 0
         for chunk in chunks:
@@ -1259,8 +1294,8 @@ def generate_subtitles(config: SubtitleJobConfig) -> Path:
             lines.extend(
                 generate_word_karaoke_dialogue_events(
                     cue_words=cue_words,
-                    yellow_ass_color=yellow_ass,
-                    white_ass_color=white_ass,
+                    yellow_ass_color=niche_ass,
+                    white_ass_color=niche_ass,
                     total_audio_duration=config.total_duration,
                     break_idx=break_idx,
                     font_size_override=(eff_fs if eff_fs != config.font_size else None),
@@ -1305,7 +1340,7 @@ def generate_subtitles(config: SubtitleJobConfig) -> Path:
 # no máximo 3s na tela. Ambos usam o estilo "Overlay" (topo, amarelo
 # #FFD400 sobre caixa preta sólida, sem sombra) sobre o vídeo, sem tocar
 # nas legendas palavra-por-palavra do rodapé.
-# PADRÃO v8 DA ABELHA (11/12): SEM caixa de gancho no topo — a legenda
+# PADRÃO DO ZUNTO: SEM caixa de gancho no topo — a legenda
 # embaixo carrega a pergunta desde o primeiro cartão e o CTA é o cartão
 # final da legenda. StudioService.produce NÃO passa hook/cta para o render;
 # add_overlay_events continua disponível apenas para uso explícito.

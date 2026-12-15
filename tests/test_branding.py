@@ -42,10 +42,10 @@ def test_zunto_typography_constants():
     typography = ZuntoTypography()
     assert typography.PRIMARY_FONT == "Montserrat"
     assert typography.FALLBACK_FONT == "DejaVu Sans"
-    assert typography.SUBTITLE_FONT_SIZE == 44
+    assert typography.SUBTITLE_FONT_SIZE == 58
     assert typography.SUBTITLE_MIN_FONT_SIZE == 42
     assert typography.TITLE_FONT_SIZE == 84
-    assert typography.SUBTITLE_MAX_CHARS_PER_LINE == 30
+    assert typography.SUBTITLE_MAX_CHARS_PER_LINE == 22
     assert typography.SUBTITLE_MAX_LINES == 2
 
     # Valida imutabilidade
@@ -71,27 +71,27 @@ def test_safe_zones_9x16_constants():
     assert safe.SAFE_ZONE_BOTTOM == 1248
     assert safe.SAFE_ZONE_RIGHT_EDGE_MAX == 960
 
-    # Zonas calibradas de legendas (padrão v8 da abelha) — caixa à esquerda
-    # x=40-640, base y=1570, altura máx ~120 (2 linhas a 44px), caixa nominal
-    # em Y in [1466, 1570] (base abaixo da área segura conservadora, na zona
-    # de descrição, por pedido do Moacir). Medido no render libass do cartão
-    # 2 da abelha: caixa Y [1466, 1585], texto Y [1491, 1562].
-    assert safe.SUBTITLE_MARGIN_V == 350
-    assert safe.SUBTITLE_MARGIN_RIGHT == 440
+    # Zonas calibradas de legendas (padrão do Zunto, 12/12 — gato v7) —
+    # texto na cor do nicho, borda preta 8, sem caixa, alinhado à direita
+    # junto do avatar (borda direita x=720), base y=1660, altura máx ~140
+    # (2 linhas a 58px). Base abaixo da área segura conservadora, na zona
+    # de descrição, por pedido do Moacir.
+    assert safe.SUBTITLE_MARGIN_V == 260
+    assert safe.SUBTITLE_MARGIN_RIGHT == 360
     assert safe.SUBTITLE_MARGIN_LEFT == 40
-    assert safe.SUBTITLE_Y_MIN == 1466
-    assert safe.SUBTITLE_Y_MAX == 1570
+    assert safe.SUBTITLE_Y_MIN == 1520
+    assert safe.SUBTITLE_Y_MAX == 1660
     assert safe.SUBTITLE_Y_MIN >= safe.SAFE_ZONE_TOP
-    # Base da legenda (1570) abaixo da área segura conservadora (1248) e na
-    # zona de descrição por pedido do Moacir (padrão v8 da abelha).
+    # Base da legenda (1660) abaixo da área segura conservadora (1248) e na
+    # zona de descrição por pedido do Moacir (padrão do Zunto, 12/12).
     assert safe.SUBTITLE_Y_MAX > safe.SAFE_ZONE_BOTTOM
     assert safe.SUBTITLE_Y_MAX < 1920
     assert safe.WIDTH - safe.SUBTITLE_MARGIN_RIGHT <= safe.SAFE_ZONE_RIGHT_EDGE_MAX
 
-    # Avatar fixo 262x262 embaixo à DIREITA (X in [678, 940], Y in [1361, 1623])
-    assert safe.AVATAR_SIZE == 262
-    assert safe.AVATAR_MARGIN_LEFT == 678
-    assert safe.AVATAR_MARGIN_TOP == 1361
+    # Avatar fixo 165x165 embaixo à DIREITA (X in [775, 940], Y in [1620, 1785])
+    assert safe.AVATAR_SIZE == 165
+    assert safe.AVATAR_MARGIN_LEFT == 775
+    assert safe.AVATAR_MARGIN_TOP == 1620
 
     # Palco Cinematic Backdrop
     assert safe.STAGE_FG_Y_TOP == 240
@@ -213,47 +213,51 @@ def test_resolve_typography_font_fail_closed(monkeypatch):
 
 
 def test_avatar_safe_zone_conformance():
-    """Comprova X_avatar_min=678 e X_avatar_max=940, Y em [1361, 1623], embaixo
-    à DIREITA, GRANDE (262px) — padrão v8 da abelha, por pedido do Moacir.
+    """Comprova X_avatar_min=775 e X_avatar_max=940, Y em [1620, 1785], embaixo
+    à DIREITA, pequeno tipo marca d'água (165px) — padrão do Zunto (12/12,
+    gato v7), por pedido do Moacir.
     Exceção deliberada à borda direita da área segura (x<=960): o avatar fica
     na zona de botões/descrição (direita 940, a 140px da borda) e abaixo da
-    área segura (y até 1623); o Moacir viu e quer exatamente assim."""
+    área segura (y até 1785); o Moacir viu e quer exatamente assim."""
     safe = SafeZones9x16()
     x_avatar_min = safe.AVATAR_MARGIN_LEFT
     x_avatar_max = safe.AVATAR_MARGIN_LEFT + safe.AVATAR_SIZE
 
-    assert x_avatar_min == 678
+    assert x_avatar_min == 775
     assert x_avatar_max == 940
     assert safe.WIDTH - x_avatar_max == 140  # 140px da borda direita
-    assert safe.AVATAR_MARGIN_TOP + safe.AVATAR_SIZE == 1623
-    # Avatar GRANDE (262px) contém verticalmente a faixa da legenda [1466, 1570]
-    assert safe.AVATAR_MARGIN_TOP <= safe.SUBTITLE_Y_MIN
+    assert safe.AVATAR_MARGIN_TOP + safe.AVATAR_SIZE == 1785
+    # Avatar 165px, mais abaixo que o v8: o topo dele (1620) fica abaixo do
+    # topo da legenda (1520) e a base (1785) abaixo da base da legenda (1660);
+    # a separação legenda/avatar é horizontal, não vertical.
+    assert safe.AVATAR_MARGIN_TOP > safe.SUBTITLE_Y_MIN
     assert safe.AVATAR_MARGIN_TOP + safe.AVATAR_SIZE >= safe.SUBTITLE_Y_MAX
 
 
 def test_avatar_vertical_conformance():
-    """Comprova Y_avatar_min=1361 e Y_avatar_max=1623, alinhado com a caixa de
-    legendas [1466, 1570] e dentro da zona de botões/descrição por pedido do
+    """Comprova Y_avatar_min=1620 e Y_avatar_max=1785, na altura da base da
+    legenda [1520, 1660] (o centro do avatar, y=1702, fica junto da base
+    y=1660) e dentro da zona de botões/descrição por pedido do
     Moacir (abaixo da área segura conservadora)."""
     safe = SafeZones9x16()
     y_avatar_min = safe.AVATAR_MARGIN_TOP
     y_avatar_max = safe.AVATAR_MARGIN_TOP + safe.AVATAR_SIZE
 
-    assert y_avatar_min == 1361
-    assert y_avatar_max == 1623
-    assert y_avatar_min <= safe.SUBTITLE_Y_MIN  # avatar começa acima do topo da legenda
+    assert y_avatar_min == 1620
+    assert y_avatar_max == 1785
+    assert y_avatar_min < safe.SUBTITLE_Y_MAX  # avatar começa antes da base da legenda
     assert y_avatar_max >= safe.SUBTITLE_Y_MAX  # e termina abaixo da base da legenda
     assert y_avatar_max < 1920
 
 
 def test_subtitle_and_avatar_no_overlap_with_outline():
-    """Prova: avatar (x 678-940, y 1361-1623) e legendas (x 40-640, y 1466-1570)
-    não se sobrepõem — a separação é HORIZONTAL (38px nominais entre a borda
-    direita da legenda e a borda esquerda do avatar; 22px com o outline de
-    16px da caixa), porque a legenda fica embaixo à esquerda e o avatar
+    """Prova: avatar (x 775-940, y 1620-1785) e legendas (x 40-720, y 1520-1660)
+    não se sobrepõem — a separação é HORIZONTAL (55px nominais entre a borda
+    direita da legenda e a borda esquerda do avatar; 47px com o outline de
+    8px da borda preta), porque a legenda fica embaixo à esquerda e o avatar
     embaixo à direita, lado a lado."""
     safe = SafeZones9x16()
-    box_padding = 16
+    box_padding = 8  # borda preta do texto (BorderStyle=1, sem caixa)
     x_text_min = safe.SUBTITLE_MARGIN_LEFT
     x_text_max = safe.WIDTH - safe.SUBTITLE_MARGIN_RIGHT
     x_box_max = x_text_max + box_padding
@@ -262,15 +266,15 @@ def test_subtitle_and_avatar_no_overlap_with_outline():
     y_avatar_max = y_avatar_min + safe.AVATAR_SIZE
 
     assert x_text_min == 40
-    assert x_text_max == 640
-    assert x_box_max == 656
+    assert x_text_max == 720
+    assert x_box_max == 728
     assert x_box_max <= safe.SAFE_ZONE_RIGHT_EDGE_MAX
-    assert x_avatar_min == 678
-    assert x_avatar_min - x_box_max == 22  # folga horizontal nominal legenda -> avatar
-    assert y_avatar_min <= safe.SUBTITLE_Y_MIN  # avatar começa acima do topo da legenda
-    assert y_avatar_max == 1623
-    # Sem sobreposição AABB sem padding (folga nominal de 22px com outline,
-    # 38px sem outline); a separação é horizontal.
+    assert x_avatar_min == 775
+    assert x_avatar_min - x_box_max == 47  # folga horizontal nominal legenda -> avatar
+    assert y_avatar_min < safe.SUBTITLE_Y_MAX  # avatar começa antes da base da legenda
+    assert y_avatar_max == 1785
+    # Sem sobreposição AABB sem padding (folga nominal de 47px com outline,
+    # 55px sem outline); a separação é horizontal.
     assert check_subtitle_avatar_non_overlap(
         (x_text_min, safe.SUBTITLE_Y_MIN, x_text_max, safe.SUBTITLE_Y_MAX),
         (x_avatar_min, y_avatar_min, x_avatar_min + safe.AVATAR_SIZE, y_avatar_max),
@@ -293,12 +297,14 @@ def test_stage_fg_conformance():
 
 
 def test_subtitle_box_dimensions_with_real_font_measurement(tmp_path):
-    """Valida via renderização ASS real FFmpeg/libass (fontselect + pixels rgb24) que a caixa <= 656px."""
+    """Valida via renderização ASS real FFmpeg/libass (fontselect + pixels rgb24)
+    que o texto (amarelo, borda preta 8, sem caixa) fica com a direita <= 728px
+    e sem caixa preta sólida — padrão do Zunto (12/12)."""
     assert shutil.which("ffmpeg") is not None, "FFmpeg deve estar disponível no ambiente de teste."
 
     resolved_font = resolve_typography_font()
     safe = SafeZones9x16()
-    box_padding = 16
+    box_padding = 8  # borda preta do texto (BorderStyle=1, sem caixa)
     escaped_fontsdir = (
         str(resolved_font.fonts_dir).replace("\\", "/").replace(":", "\\:")
     )
@@ -330,7 +336,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{resolved_font.font_name},{font_size},&H00FFFFFF&,&H0000D4FF&,&H00000000&,&H00000000&,-1,0,0,0,100,100,0,0,3,{box_padding},0,1,{safe.SUBTITLE_MARGIN_LEFT},{safe.SUBTITLE_MARGIN_RIGHT},{safe.SUBTITLE_MARGIN_V},1
+Style: Default,{resolved_font.font_name},{font_size},&H0000D4FF&,&H0000D4FF&,&H00000000&,&H00000000&,-1,0,0,0,100,100,0,0,1,{box_padding},0,3,{safe.SUBTITLE_MARGIN_LEFT},{safe.SUBTITLE_MARGIN_RIGHT},{safe.SUBTITLE_MARGIN_V},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -416,12 +422,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         if r <= 40 and g <= 40 and b <= 40:
                             box_pixels += 1
 
+            # Pixels escuros = só o contorno preto do texto (sem caixa sólida):
+            # tem que existir (borda visível), mas ser uma fração pequena da área.
             assert box_pixels > 200, (
-                f"Fontsize {font_size}, cue {cue_idx}: caixa preta sólida #000000 não detectada."
+                f"Fontsize {font_size}, cue {cue_idx}: contorno preto #000000 não detectado."
             )
-            assert max_x <= 656, (
+            assert box_pixels < 0.05 * (safe.WIDTH * (safe.HEIGHT - 1000)), (
+                f"Fontsize {font_size}, cue {cue_idx}: pixels escuros demais "
+                f"({box_pixels}) — parece caixa preta sólida, não contorno."
+            )
+            assert max_x <= 728, (
                 f"Fontsize {font_size}, cue {cue_idx} ({cues[cue_idx][2]!r}): "
-                f"pixel da caixa/texto atingiu X={max_x} > 656px."
+                f"pixel do texto atingiu X={max_x} > 728px."
             )
             assert safe.SAFE_ZONE_RIGHT_EDGE_MAX - max_x >= 24, (
                 f"Folga até a borda direita da área segura (x=960) inferior a 24px: max_x={max_x}"

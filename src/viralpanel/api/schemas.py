@@ -106,20 +106,20 @@ class NicheTemaSchema(BaseModel):
 
 
 class NicheAvatarSchema(BaseModel):
-    """Avatar do nicho (padrão = v8 do Zunto quando não definido)."""
+    """Avatar do nicho (padrão = padrão do Zunto quando não definido)."""
 
     imagem: Optional[str] = None
-    tamanho: int = 262
+    tamanho: int = 165
     posicao: str = "inferior-direita"
     borda_cor: str = "#FFD400"
     borda_largura: int = 6
 
 
 class NicheLegendaSchema(BaseModel):
-    """Legenda do nicho (padrão = v8 do Zunto quando não definido)."""
+    """Legenda do nicho (padrão = padrão do Zunto quando não definido)."""
 
     fonte: str = "Montserrat"
-    tamanho: int = 44
+    tamanho: int = 58
     cor_texto: str = "#FFFFFF"
     cor_fundo: str = "#000000"
     posicao: str = "inferior-esquerda"

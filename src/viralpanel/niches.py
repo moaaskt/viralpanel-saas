@@ -3,14 +3,22 @@
 Cada nicho altera (decisão do Moacir, 11/12/2026 — ampliada no mesmo dia):
   tema          — o que a garimpagem busca (tópicos, hashtags, buscas)
   tom_da_voz    — o tom da narração/roteiro daquele nicho
-  cor_da_legenda — a cor de destaque da legenda (palavra-chave), em hexadecimal
+  cor_da_legenda — a cor da legenda (todo o texto), em hexadecimal
   avatar        — qual avatar, tamanho, posição, cor e largura da borda
   legenda       — fonte, tamanho, cor do texto, cor de fundo e posição
 
-Tudo o que o nicho não define usa o padrão v8 do Zunto como fallback.
+Tudo o que o nicho não define usa o padrão do Zunto como fallback.
 O nicho "curiosidades" É o Zunto (perfil nº 1): os valores dele reproduzem
 exatamente o que já funciona hoje, inclusive a cor #FFD400 da legenda e o
-avatar 262px embaixo à direita com borda amarela 6px.
+avatar 165px embaixo à direita com borda amarela 6px.
+
+Padrão 12/12 (decisão do Moacir — substitui o v8 da abelha): legenda SEM
+caixa preta — texto na cor do nicho com borda preta 8, 58px, alinhado à
+direita junto do avatar; avatar 165px embaixo à direita (x=775, y=1620),
+tipo marca d'água. Os campos ``cor_texto``/``cor_fundo`` de NicheLegenda
+são legado do v8 (texto branco/caixa preta) e NÃO afetam mais o render —
+a cor do texto é ``cor_da_legenda``; são mantidos por compatibilidade de
+API/validação.
 """
 from __future__ import annotations
 
@@ -23,34 +31,36 @@ import yaml
 _HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 DEFAULT_NICHE_ID = "curiosidades"
-DEFAULT_HIGHLIGHT_COLOR = "#FFD400"  # amarelo do padrão v8 da abelha
+DEFAULT_HIGHLIGHT_COLOR = "#FFD400"  # amarelo do Zunto (cor da legenda)
 
-# Padrão v8 da abelha (11/12, aprovado pelo Moacir): avatar 262px embaixo à
-# direita (x=678, y=1361), borda 6px #FFD400; legenda Montserrat Bold 44px,
-# texto branco, fundo preto, embaixo à esquerda (base y=1570).
-DEFAULT_AVATAR_SIZE = 262
+# Padrão do Zunto (12/12, gato v7, aprovado pelo Moacir): avatar 165px
+# embaixo à direita (x=775, y=1620), borda 6px #FFD400; legenda Montserrat
+# Bold 58px, texto na cor do nicho, borda preta 8, sem caixa, alinhada à
+# direita junto do avatar (base y=1660).
+DEFAULT_AVATAR_SIZE = 165
 DEFAULT_AVATAR_BORDER_WIDTH = 6
 DEFAULT_AVATAR_BORDER_COLOR = "#FFD400"
 DEFAULT_AVATAR_POSITION = "inferior-direita"
 DEFAULT_SUBTITLE_FONT = "Montserrat"
-DEFAULT_SUBTITLE_SIZE = 44
-DEFAULT_SUBTITLE_TEXT_COLOR = "#FFFFFF"
-DEFAULT_SUBTITLE_BG_COLOR = "#000000"
+DEFAULT_SUBTITLE_SIZE = 58
+DEFAULT_SUBTITLE_TEXT_COLOR = "#FFFFFF"  # legado v8; o texto usa cor_da_legenda
+DEFAULT_SUBTITLE_BG_COLOR = "#000000"  # legado v8; não há mais caixa
 DEFAULT_SUBTITLE_POSITION = "inferior-esquerda"
 
 AVATAR_POSITIONS = ("inferior-direita", "inferior-esquerda", "superior-direita")
 SUBTITLE_POSITIONS = ("inferior-esquerda", "inferior-direita")
 
-# Margens do padrão v8 em 1080x1920: avatar a 140px da borda direita e a
-# 297px da borda inferior; legenda a 40px da borda esquerda.
+# Margens do padrão 12/12 em 1080x1920: avatar a 140px da borda direita e a
+# 135px da borda inferior (x=775, y=1620 com 165px); legenda a 40px da
+# borda esquerda.
 _AVATAR_RIGHT_MARGIN = 140
-_AVATAR_BOTTOM_MARGIN = 297
+_AVATAR_BOTTOM_MARGIN = 135
 _AVATAR_TOP_Y = 300
 
 
 @dataclass(frozen=True)
 class NicheAvatar:
-    """Avatar do nicho: imagem, tamanho, posição e borda. Padrão = v8 Zunto."""
+    """Avatar do nicho: imagem, tamanho, posição e borda. Padrão = Zunto 12/12."""
 
     imagem: str | None = None  # None = avatar padrão do Zunto
     tamanho: int = DEFAULT_AVATAR_SIZE
@@ -87,7 +97,7 @@ class NicheAvatar:
         return (
             width - self.tamanho - _AVATAR_RIGHT_MARGIN,
             height - self.tamanho - _AVATAR_BOTTOM_MARGIN,
-        )  # inferior-direita (padrão v8)
+        )  # inferior-direita (padrão do Zunto)
 
     def to_avatar_kwargs(self) -> dict:
         """Kwargs prontos para AvatarConfig (studio/avatar.py)."""
@@ -103,7 +113,11 @@ class NicheAvatar:
 
 @dataclass(frozen=True)
 class NicheLegenda:
-    """Legenda do nicho: fonte, tamanho, cores e posição. Padrão = v8 Zunto."""
+    """Legenda do nicho: fonte, tamanho, cores e posição. Padrão = Zunto 12/12.
+
+    ``cor_texto``/``cor_fundo`` são legado do v8 e não afetam o render: o
+    texto é sempre ``cor_da_legenda`` do nicho, sem caixa.
+    """
 
     fonte: str = DEFAULT_SUBTITLE_FONT
     tamanho: int = DEFAULT_SUBTITLE_SIZE
@@ -130,10 +144,13 @@ class NicheLegenda:
             )
 
     def ass_margins(self) -> tuple[int, int, int]:
-        """(MarginL, MarginR, MarginV) do estilo ASS no padrão v8."""
-        if self.posicao == "inferior-direita":
-            return (440, 40, 350)
-        return (40, 440, 350)  # inferior-esquerda (padrão v8)
+        """(MarginL, MarginR, MarginV) do estilo ASS no padrão do Zunto (12/12).
+
+        Layout unificado desde 12/12: legenda alinhada à direita junto do
+        avatar (borda direita x=720), base y=1660 — ``posicao`` é mantida
+        por compatibilidade de API e não muda mais a geometria.
+        """
+        return (40, 360, 260)
 
 
 @dataclass(frozen=True)
@@ -231,21 +248,21 @@ def get_niche(niche_id: str, path: str | Path = "config/niches.yaml") -> Niche:
 
 
 def highlight_color_for_niche(niche: Niche | None) -> str:
-    """Cor de destaque da legenda do nicho; #FFD400 (padrão v8) sem nicho."""
+    """Cor da legenda do nicho; #FFD400 (padrão do Zunto) sem nicho."""
     if niche is None:
         return DEFAULT_HIGHLIGHT_COLOR
     return niche.cor_da_legenda
 
 
 def avatar_for_niche(niche: Niche | None) -> NicheAvatar:
-    """Avatar do nicho; o padrão v8 do Zunto quando o nicho não define."""
+    """Avatar do nicho; o padrão do Zunto quando o nicho não define."""
     if niche is None:
         return NicheAvatar()
     return niche.avatar
 
 
 def legenda_for_niche(niche: Niche | None) -> NicheLegenda:
-    """Legenda do nicho; o padrão v8 do Zunto quando o nicho não define."""
+    """Legenda do nicho; o padrão do Zunto quando o nicho não define."""
     if niche is None:
         return NicheLegenda()
     return niche.legenda

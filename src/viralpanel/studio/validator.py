@@ -510,11 +510,11 @@ class MediaQualityValidator:
            (4 cantos de linha de base + malha distribuída de pontos em múltiplos ângulos e raios)
            preserva o fundo esperado (sem caixa opaca branca/preta nem defeitos parciais localizados).
         2. Que o contorno circular do avatar apresenta o amarelo do
-           padrão v8 da abelha (#FFD400).
+           padrão do Zunto (#FFD400).
 
         Critério objetivo de transparência externa:
         - Bounding box do avatar em 1080x1920 derivada de SafeZones9x16
-          (X in [678, 940], Y in [1361, 1623], centro (cx=809, cy=1492), raio=131).
+          (X in [775, 940], Y in [1620, 1785], centro (cx=857, cy=1702), raio=82).
         - Tolerância por canal / distância: cada ponto amostrado externo ao círculo (hypot >= radius + 12.0)
           deve ter diferença máxima por canal <= `tolerance` em relação a `expected_bg_rgb`.
         """
@@ -566,13 +566,13 @@ class MediaQualityValidator:
             idx = (y * width + x) * 3
             return raw[idx], raw[idx + 1], raw[idx + 2]
 
-        box_x0 = SafeZones9x16.AVATAR_MARGIN_LEFT  # 678
-        box_y0 = SafeZones9x16.AVATAR_MARGIN_TOP  # 1361
+        box_x0 = SafeZones9x16.AVATAR_MARGIN_LEFT  # 775
+        box_y0 = SafeZones9x16.AVATAR_MARGIN_TOP  # 1620
         box_x1 = box_x0 + SafeZones9x16.AVATAR_SIZE  # 940
-        box_y1 = box_y0 + SafeZones9x16.AVATAR_SIZE  # 1623
-        cx = box_x0 + SafeZones9x16.AVATAR_SIZE // 2  # 809
-        cy = box_y0 + SafeZones9x16.AVATAR_SIZE // 2  # 1492
-        radius = SafeZones9x16.AVATAR_SIZE / 2.0  # 131.0
+        box_y1 = box_y0 + SafeZones9x16.AVATAR_SIZE  # 1785
+        cx = box_x0 + SafeZones9x16.AVATAR_SIZE // 2  # 857
+        cy = box_y0 + SafeZones9x16.AVATAR_SIZE // 2  # 1702
+        radius = SafeZones9x16.AVATAR_SIZE / 2.0  # 82.5
 
         # 1. Os 4 cantos obrigatórios de linha de base (dentro da bounding box, fora do círculo)
         corner_points: dict[str, tuple[int, int]] = {
